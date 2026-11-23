@@ -80,7 +80,11 @@ class PhotoService(
         val thumbnailKey = "thumbnails/$userId/$photoId.jpg"
         storageService.putObject(thumbnailKey, thumbnailBytes, "image/jpeg")
 
+        val mediumKey = PhotoRenditions.userMediumKey(userId, photoId)
+        storageService.putObject(mediumKey, PhotoRenditions.medium(originalBytes), "image/jpeg")
+
         photo.thumbnailS3Key = thumbnailKey
+        photo.mediumS3Key = mediumKey
         photo.status = "ACTIVE"
         photo.fileSizeBytes = originalBytes.size.toLong()
         val saved = userPhotoRepository.save(photo)
@@ -101,6 +105,7 @@ class PhotoService(
 
         storageService.deleteObject(photo.s3Key)
         photo.thumbnailS3Key?.let { storageService.deleteObject(it) }
+        photo.mediumS3Key?.let { storageService.deleteObject(it) }
         userPhotoRepository.delete(photo)
 
         val remaining = userPhotoRepository.findByUserIdOrderByDisplayOrderAsc(userId)

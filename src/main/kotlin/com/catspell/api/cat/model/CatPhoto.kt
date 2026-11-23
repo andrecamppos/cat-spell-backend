@@ -21,6 +21,9 @@ class CatPhoto(
     @Column(name = "thumbnail_s3_key", length = 500)
     var thumbnailS3Key: String? = null,
 
+    @Column(name = "medium_s3_key", length = 500)
+    var mediumS3Key: String? = null,
+
     @Column(name = "display_order", nullable = false)
     var displayOrder: Int,
 

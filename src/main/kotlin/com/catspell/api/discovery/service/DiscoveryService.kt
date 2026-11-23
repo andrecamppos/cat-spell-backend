@@ -89,6 +89,8 @@ class DiscoveryService(
                 displayName = proj.getDisplayName(),
                 catPhotoThumbnail = proj.getCatPhotoThumbnail(),
                 userPhotoThumbnail = proj.getUserPhotoThumbnail(),
+                catPhotoMedium = proj.getCatPhotoMedium(),
+                userPhotoMedium = proj.getUserPhotoMedium(),
                 distanceKm = proj.getDistanceKm()
             )
         }

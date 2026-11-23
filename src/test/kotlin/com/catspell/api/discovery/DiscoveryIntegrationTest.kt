@@ -828,4 +828,43 @@ class DiscoveryIntegrationTest : BaseIntegrationTest() {
                 .content(objectMapper.writeValueAsString(body))
         ).andExpect(status().isConflict)
     }
+
+    private fun s3ObjectExists(key: String): Boolean = try {
+        s3Client.headObject(
+            software.amazon.awssdk.services.s3.model.HeadObjectRequest.builder()
+                .bucket("catspell-photos").key(key).build()
+        )
+        true
+    } catch (e: software.amazon.awssdk.services.s3.model.NoSuchKeyException) {
+        false
+    }
+
+    private fun feedCardByName(token: String, displayName: String): tools.jackson.databind.JsonNode {
+        val result = mockMvc.perform(
+            get("/api/discovery/feed")
+                .header("Authorization", "Bearer $token")
+        ).andExpect(status().isOk).andReturn()
+        val cards = objectMapper.readTree(result.response.contentAsString)["cards"]
+        val idx = (0 until cards.size()).firstOrNull { cards[it]["displayName"].asText() == displayName }
+        assert(idx != null) { "$displayName should appear in feed" }
+        return cards[idx!!]
+    }
+
+    @Test
+    fun `human card carries medium rendition key and no original key`() {
+        val (tokenA, _, _) = setupCompleteUser("disc-medium-human-a@example.com", "MedAlice", "FEMALE")
+        setupCatlessUser("disc-medium-human-b@example.com", "MedBob", "MALE")
+
+        val card = feedCardByName(tokenA, "MedBob")
+
+        assert(card["type"].asText() == "HUMAN")
+        assert(card["userPhotoMedium"].asText().startsWith("medium/")) { "userPhotoMedium should start with medium/" }
+        assert(s3ObjectExists(card["userPhotoMedium"].asText())) { "medium object should exist in S3" }
+        assert(card["userPhotoThumbnail"].asText().startsWith("thumbnails/")) { "thumbnail unchanged" }
+        assert(card.has("catPhotoMedium") && card["catPhotoMedium"].isNull) { "catPhotoMedium should be JSON null on HUMAN card" }
+        val json = card.toString()
+        assert(!json.contains("\"photos/") && !json.contains("\"cats/")) {
+            "feed card must not carry original s3 keys: $json"
+        }
+    }
 }

@@ -11,8 +11,10 @@ interface FeedProjection {
     fun getCatBreed(): String?
     fun getCatBio(): String?
     fun getCatPhotoThumbnail(): String?
+    fun getCatPhotoMedium(): String?
     fun getUserId(): UUID
     fun getDisplayName(): String
     fun getUserPhotoThumbnail(): String?
+    fun getUserPhotoMedium(): String?
     fun getDistanceKm(): Int
 }

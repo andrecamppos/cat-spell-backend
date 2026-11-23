@@ -29,9 +29,15 @@ interface SwipeRepository : JpaRepository<Swipe, UUID> {
                        (SELECT cph.thumbnail_s3_key FROM cat_photos cph
                         WHERE cph.cat_profile_id = rc.id AND cph.status = 'ACTIVE'
                         ORDER BY cph.display_order ASC LIMIT 1) AS cat_photo_thumbnail,
+                       (SELECT cph.medium_s3_key FROM cat_photos cph
+                        WHERE cph.cat_profile_id = rc.id AND cph.status = 'ACTIVE'
+                        ORDER BY cph.display_order ASC LIMIT 1) AS cat_photo_medium,
                        (SELECT uph.thumbnail_s3_key FROM user_photos uph
                         WHERE uph.user_id = rc.user_id AND uph.status = 'ACTIVE'
                         ORDER BY uph.display_order ASC LIMIT 1) AS user_photo_thumbnail,
+                       (SELECT uph.medium_s3_key FROM user_photos uph
+                        WHERE uph.user_id = rc.user_id AND uph.status = 'ACTIVE'
+                        ORDER BY uph.display_order ASC LIMIT 1) AS user_photo_medium,
                        CAST(ROUND(ST_Distance(up.location::geography, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography) / 1000) AS INTEGER) AS distance_km
                 FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY created_at ASC) AS rn FROM cat_profiles) rc
                 JOIN user_profiles up ON up.user_id = rc.user_id
@@ -61,9 +67,13 @@ interface SwipeRepository : JpaRepository<Swipe, UUID> {
                        up.user_id AS user_id,
                        up.display_name AS display_name,
                        NULL AS cat_photo_thumbnail,
+                       NULL AS cat_photo_medium,
                        (SELECT uph.thumbnail_s3_key FROM user_photos uph
                         WHERE uph.user_id = up.user_id AND uph.status = 'ACTIVE'
                         ORDER BY uph.display_order ASC LIMIT 1) AS user_photo_thumbnail,
+                       (SELECT uph.medium_s3_key FROM user_photos uph
+                        WHERE uph.user_id = up.user_id AND uph.status = 'ACTIVE'
+                        ORDER BY uph.display_order ASC LIMIT 1) AS user_photo_medium,
                        CAST(ROUND(ST_Distance(up.location::geography, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography) / 1000) AS INTEGER) AS distance_km
                 FROM user_profiles up
                 JOIN users u ON u.id = up.user_id

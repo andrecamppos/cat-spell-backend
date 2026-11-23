@@ -32,6 +32,8 @@ data class FeedItemResponse(
     val displayName: String,
     val catPhotoThumbnail: String? = null,
     val userPhotoThumbnail: String? = null,
+    val catPhotoMedium: String? = null,
+    val userPhotoMedium: String? = null,
     val distanceKm: Int
 )
 
