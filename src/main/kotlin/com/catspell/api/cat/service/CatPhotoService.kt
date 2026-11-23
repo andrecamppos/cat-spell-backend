@@ -4,6 +4,7 @@ import com.catspell.api.cat.model.*
 import com.catspell.api.common.exception.CatPhotoLimitExceededException
 import com.catspell.api.common.exception.InvalidPhotoTypeException
 import com.catspell.api.common.exception.ResourceNotFoundException
+import com.catspell.api.profile.service.PhotoRenditions
 import com.catspell.api.profile.service.StorageService
 import net.coobird.thumbnailator.Thumbnails
 import org.springframework.stereotype.Service
@@ -81,7 +82,11 @@ class CatPhotoService(
         val thumbnailKey = "thumbnails/cats/$catId/$photoId.jpg"
         storageService.putObject(thumbnailKey, thumbnailBytes, "image/jpeg")
 
+        val mediumKey = PhotoRenditions.catMediumKey(catId, photoId)
+        storageService.putObject(mediumKey, PhotoRenditions.medium(originalBytes), "image/jpeg")
+
         photo.thumbnailS3Key = thumbnailKey
+        photo.mediumS3Key = mediumKey
         photo.status = "ACTIVE"
         photo.fileSizeBytes = originalBytes.size.toLong()
         val saved = catPhotoRepository.save(photo)
@@ -104,6 +109,7 @@ class CatPhotoService(
 
         storageService.deleteObject(photo.s3Key)
         photo.thumbnailS3Key?.let { storageService.deleteObject(it) }
+        photo.mediumS3Key?.let { storageService.deleteObject(it) }
         catPhotoRepository.delete(photo)
 
         val remaining = catPhotoRepository.findByCatProfileIdOrderByDisplayOrderAsc(catId)

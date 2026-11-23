@@ -79,6 +79,7 @@ class CatProfileService(
         photos.forEach { photo ->
             storageService.deleteObject(photo.s3Key)
             photo.thumbnailS3Key?.let { storageService.deleteObject(it) }
+            photo.mediumS3Key?.let { storageService.deleteObject(it) }
         }
         catPhotoRepository.deleteAll(photos)
         catPhotoRepository.flush()

@@ -214,6 +214,41 @@ class PhotoIntegrationTest : BaseIntegrationTest() {
     }
 
     @Test
+    fun `delete photo removes medium rendition object`() {
+        val token = registerAndGetToken("photo-delete-medium@example.com")
+        createProfile(token)
+
+        val uploadResult = requestUploadUrl(token)
+        val photoId = uploadResult["photoId"] as String
+        uploadToS3AndConfirm(token, uploadResult["s3Key"] as String, photoId)
+
+        val mediumKey: String = jdbcTemplate.queryForObject(
+            "SELECT medium_s3_key FROM user_photos WHERE id = ?::uuid", String::class.java, photoId
+        )!!
+        assert(mediumKey != null && mediumKey.startsWith("medium/")) { "medium_s3_key should be set on confirm" }
+        s3Client.headObject(
+            software.amazon.awssdk.services.s3.model.HeadObjectRequest.builder()
+                .bucket("catspell-photos").key(mediumKey).build()
+        )
+
+        mockMvc.perform(
+            delete("/api/profile/photos/$photoId")
+                .header("Authorization", "Bearer $token")
+        ).andExpect(status().isNoContent)
+
+        val gone = try {
+            s3Client.headObject(
+                software.amazon.awssdk.services.s3.model.HeadObjectRequest.builder()
+                    .bucket("catspell-photos").key(mediumKey).build()
+            )
+            false
+        } catch (e: software.amazon.awssdk.services.s3.model.NoSuchKeyException) {
+            true
+        }
+        assert(gone) { "medium object should be deleted with the photo" }
+    }
+
+    @Test
     fun `delete photo not owned returns not found`() {
         val token1 = registerAndGetToken("photo-owner@example.com")
         createProfile(token1)

@@ -867,4 +867,28 @@ class DiscoveryIntegrationTest : BaseIntegrationTest() {
             "feed card must not carry original s3 keys: $json"
         }
     }
+
+    @Test
+    fun `cat card carries cat and user medium renditions and null when key missing`() {
+        val (tokenA, _) = setupCatlessUser("disc-medium-cat-a@example.com", "MedCatViewer", "FEMALE")
+        setupCompleteUser("disc-medium-cat-b@example.com", "MedCatOwner", "MALE", catName = "MediumCat")
+
+        val card = feedCardByName(tokenA, "MedCatOwner")
+        assert(card["type"].asText() == "CAT")
+        assert(card["catPhotoMedium"].asText().startsWith("medium/cats/")) { "catPhotoMedium should start with medium/cats/" }
+        assert(card["userPhotoMedium"].asText().startsWith("medium/")) { "userPhotoMedium should start with medium/" }
+        assert(s3ObjectExists(card["catPhotoMedium"].asText())) { "cat medium object should exist" }
+        assert(s3ObjectExists(card["userPhotoMedium"].asText())) { "user medium object should exist" }
+        assert(card["catPhotoThumbnail"].asText().startsWith("thumbnails/cats/")) { "cat thumbnail unchanged" }
+        assert(card["userPhotoThumbnail"].asText().startsWith("thumbnails/")) { "user thumbnail unchanged" }
+
+        jdbcTemplate.update("UPDATE cat_photos SET medium_s3_key = NULL")
+        jdbcTemplate.update("UPDATE user_photos SET medium_s3_key = NULL")
+
+        val legacy = feedCardByName(tokenA, "MedCatOwner")
+        assert(legacy["catPhotoMedium"].isNull) { "catPhotoMedium should be null without a key" }
+        assert(legacy["userPhotoMedium"].isNull) { "userPhotoMedium should be null without a key" }
+        assert(legacy["catPhotoThumbnail"].asText().startsWith("thumbnails/cats/")) { "thumbnail still returned" }
+        assert(legacy["userPhotoThumbnail"].asText().startsWith("thumbnails/")) { "thumbnail still returned" }
+    }
 }

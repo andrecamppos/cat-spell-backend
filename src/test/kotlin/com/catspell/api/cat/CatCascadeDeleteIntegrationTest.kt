@@ -144,6 +144,26 @@ class CatCascadeDeleteIntegrationTest : BaseIntegrationTest() {
     }
 
     @Test
+    fun `delete cat profile removes medium rendition objects`() {
+        val token = registerAndGetToken("cascade-delete-medium@example.com")
+        val catId = createCat(token)
+        uploadAndConfirmCatPhoto(token, catId)
+
+        val mediumKey: String = jdbcTemplate.queryForObject(
+            "SELECT medium_s3_key FROM cat_photos WHERE cat_profile_id = ?::uuid", String::class.java, catId
+        )!!
+        assert(mediumKey != null && mediumKey.startsWith("medium/cats/")) { "medium_s3_key should be set on confirm" }
+        assert(s3ObjectExists(mediumKey)) { "medium object should exist before delete" }
+
+        mockMvc.perform(
+            delete("/api/cats/$catId")
+                .header("Authorization", "Bearer $token")
+        ).andExpect(status().isNoContent)
+
+        assert(!s3ObjectExists(mediumKey)) { "S3 medium rendition should be deleted after cat cascade" }
+    }
+
+    @Test
     fun `delete cat profile then list cats excludes deleted cat`() {
         val token = registerAndGetToken("cascade-delete2@example.com")
         val catId1 = createCat(token, "Cat A")
