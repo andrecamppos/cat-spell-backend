@@ -202,7 +202,7 @@ Request a presigned S3 upload URL.
 
 ### POST `/api/profile/photos/{id}/confirm`
 
-Confirm a photo upload. Server verifies the S3 object exists, generates a thumbnail, and activates the photo.
+Confirm a photo upload. Server verifies the S3 object exists, generates a 200x200 thumbnail and an 800px (long edge) JPEG card rendition at `medium/...`, and activates the photo.
 
 **Response (200):**
 ```json
@@ -369,6 +369,8 @@ Get the mixed discovery feed — **CAT** cards for users with cats, **HUMAN** ca
       "displayName": "Cat Lover",
       "catPhotoThumbnail": "thumbnails/...",
       "userPhotoThumbnail": "thumbnails/...",
+      "catPhotoMedium": "medium/cats/...",
+      "userPhotoMedium": "medium/...",
       "distanceKm": 5
     },
     {
@@ -378,6 +380,8 @@ Get the mixed discovery feed — **CAT** cards for users with cats, **HUMAN** ca
       "userId": "uuid",
       "displayName": "Dog Person",
       "userPhotoThumbnail": "thumbnails/...",
+      "catPhotoMedium": null,
+      "userPhotoMedium": "medium/...",
       "distanceKm": 3
     }
   ],

@@ -1,6 +1,12 @@
 package com.catspell.api.cat.model
 
+import com.catspell.api.profile.model.PhotoRenditionTarget
+import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Modifying
+import org.springframework.data.jpa.repository.Query
+import org.springframework.data.repository.query.Param
+import org.springframework.transaction.annotation.Transactional
 import java.util.UUID
 
 interface CatPhotoRepository : JpaRepository<CatPhoto, UUID> {
@@ -8,4 +14,15 @@ interface CatPhotoRepository : JpaRepository<CatPhoto, UUID> {
     fun countByCatProfileIdAndStatus(catProfileId: UUID, status: String): Int
     fun findByIdAndCatProfileId(id: UUID, catProfileId: UUID): CatPhoto?
     fun findByCatProfileId(catProfileId: UUID): List<CatPhoto>
+
+    @Query(
+        "SELECT p.id AS id, p.catProfile.id AS ownerId, p.s3Key AS s3Key FROM CatPhoto p " +
+            "WHERE p.status = 'ACTIVE' AND p.mediumS3Key IS NULL AND p.id > :afterId ORDER BY p.id ASC"
+    )
+    fun findActiveMissingMedium(@Param("afterId") afterId: UUID, pageable: Pageable): List<PhotoRenditionTarget>
+
+    @Modifying
+    @Transactional
+    @Query("UPDATE CatPhoto p SET p.mediumS3Key = :key WHERE p.id = :id AND p.mediumS3Key IS NULL")
+    fun setMediumKeyIfMissing(@Param("id") id: UUID, @Param("key") key: String): Int
 }

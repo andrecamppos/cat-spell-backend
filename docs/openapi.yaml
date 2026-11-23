@@ -2200,6 +2200,18 @@ components:
         userPhotoThumbnail:
           type: string
           description: S3 key for the user's primary thumbnail
+        catPhotoMedium:
+          type: string
+          description: >-
+            S3 key of the card rendition of the cat's primary photo (JPEG, aspect preserved, long edge capped
+            at 800px, quality 80, public-read in the same bucket). Null for HUMAN cards and until the photo
+            has been backfilled. Use this instead of the original photo; thumbnail fields are unchanged.
+        userPhotoMedium:
+          type: string
+          description: >-
+            S3 key of the card rendition of the user's primary photo (JPEG, aspect preserved, long edge capped
+            at 800px, quality 80, public-read in the same bucket). Null when the user has no photo and until
+            the photo has been backfilled. Use this instead of the original photo; thumbnail fields are unchanged.
         distanceKm:
           type: integer
           description: Distance in whole kilometres

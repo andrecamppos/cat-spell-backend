@@ -27,6 +27,12 @@ class DiscoveryIntegrationTest : BaseIntegrationTest() {
     @Autowired
     lateinit var s3Client: S3Client
 
+    @Autowired
+    lateinit var backfillService: com.catspell.api.profile.service.PhotoRenditionBackfillService
+
+    @Autowired
+    lateinit var applicationContext: org.springframework.context.ApplicationContext
+
     private fun registerAndGetToken(email: String, dateOfBirth: String = "2000-01-15"): String {
         val body = mapOf("email" to email, "password" to "password123", "dateOfBirth" to dateOfBirth)
         mockMvc.perform(
@@ -890,5 +896,94 @@ class DiscoveryIntegrationTest : BaseIntegrationTest() {
         assert(legacy["userPhotoMedium"].isNull) { "userPhotoMedium should be null without a key" }
         assert(legacy["catPhotoThumbnail"].asText().startsWith("thumbnails/cats/")) { "thumbnail still returned" }
         assert(legacy["userPhotoThumbnail"].asText().startsWith("thumbnails/")) { "thumbnail still returned" }
+    }
+
+    private fun simulateLegacyPhotos() {
+        val mediumKeys = jdbcTemplate.queryForList(
+            "SELECT medium_s3_key FROM user_photos WHERE medium_s3_key IS NOT NULL " +
+                "UNION ALL SELECT medium_s3_key FROM cat_photos WHERE medium_s3_key IS NOT NULL",
+            String::class.java
+        )
+        mediumKeys.forEach {
+            s3Client.deleteObject(
+                software.amazon.awssdk.services.s3.model.DeleteObjectRequest.builder()
+                    .bucket("catspell-photos").key(it).build()
+            )
+        }
+        jdbcTemplate.update("UPDATE user_photos SET medium_s3_key = NULL")
+        jdbcTemplate.update("UPDATE cat_photos SET medium_s3_key = NULL")
+    }
+
+    @Test
+    fun `backfill fills missing medium keys idempotently and feed then returns them`() {
+        val (tokenA, _) = setupCatlessUser("disc-backfill-a@example.com", "BackfillViewer", "FEMALE")
+        setupCompleteUser("disc-backfill-b@example.com", "BackfillOwner", "MALE", catName = "BackfillCat")
+        // A PENDING photo must never be touched
+        requestUserUploadUrl(tokenA)
+
+        simulateLegacyPhotos()
+        val before = feedCardByName(tokenA, "BackfillOwner")
+        assert(before["catPhotoMedium"].isNull && before["userPhotoMedium"].isNull) { "null until backfilled" }
+
+        val first = backfillService.backfillAll()
+        assert(first.userPhotos.processed == 2 && first.userPhotos.failed == 0) { "unexpected user counts: $first" }
+        assert(first.catPhotos.processed == 1 && first.catPhotos.failed == 0) { "unexpected cat counts: $first" }
+
+        val missingActive = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM user_photos WHERE status = 'ACTIVE' AND medium_s3_key IS NULL", Int::class.java
+        )
+        assert(missingActive == 0) { "all ACTIVE user photos should have a medium key" }
+        val pendingWithKey = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM user_photos WHERE status = 'PENDING' AND medium_s3_key IS NOT NULL", Int::class.java
+        )
+        assert(pendingWithKey == 0) { "PENDING photos must not be touched" }
+
+        val after = feedCardByName(tokenA, "BackfillOwner")
+        assert(after["catPhotoMedium"].asText().startsWith("medium/cats/"))
+        assert(after["userPhotoMedium"].asText().startsWith("medium/"))
+        assert(s3ObjectExists(after["catPhotoMedium"].asText())) { "backfilled cat medium object should exist" }
+        assert(s3ObjectExists(after["userPhotoMedium"].asText())) { "backfilled user medium object should exist" }
+
+        val second = backfillService.backfillAll()
+        assert(second.userPhotos.processed == 0 && second.catPhotos.processed == 0) { "second run should be a no-op: $second" }
+    }
+
+    @Test
+    fun `backfill isolates a per-photo failure and leaves its key null`() {
+        setupCompleteUser("disc-backfill-fail-a@example.com", "FailOwnerA", "FEMALE", catName = "FailCatA")
+        setupCatlessUser("disc-backfill-fail-b@example.com", "FailOwnerB", "MALE")
+        simulateLegacyPhotos()
+
+        val brokenId = jdbcTemplate.queryForObject(
+            "SELECT id FROM user_photos ORDER BY created_at ASC LIMIT 1", String::class.java
+        )!!
+        val brokenOriginal = jdbcTemplate.queryForObject(
+            "SELECT s3_key FROM user_photos WHERE id = ?::uuid", String::class.java, brokenId
+        )!!
+        s3Client.deleteObject(
+            software.amazon.awssdk.services.s3.model.DeleteObjectRequest.builder()
+                .bucket("catspell-photos").key(brokenOriginal).build()
+        )
+
+        val result = backfillService.backfillAll()
+        assert(result.userPhotos.failed == 1 && result.userPhotos.processed == 1) { "unexpected user counts: $result" }
+        assert(result.catPhotos.failed == 0 && result.catPhotos.processed == 1) { "unexpected cat counts: $result" }
+
+        val brokenKey = jdbcTemplate.queryForObject(
+            "SELECT medium_s3_key FROM user_photos WHERE id = ?::uuid", String::class.java, brokenId
+        )
+        assert(brokenKey == null) { "failed photo key must stay NULL" }
+        val filled = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM user_photos WHERE medium_s3_key IS NOT NULL", Int::class.java
+        )
+        assert(filled == 1) { "the other user photo should be backfilled" }
+    }
+
+    @Test
+    fun `backfill runner bean is absent unless explicitly enabled`() {
+        val beans = applicationContext.getBeanNamesForType(
+            com.catspell.api.profile.service.PhotoMediumBackfillRunner::class.java
+        )
+        assert(beans.isEmpty()) { "runner should not exist when app.photos.medium-backfill.enabled is unset" }
     }
 }

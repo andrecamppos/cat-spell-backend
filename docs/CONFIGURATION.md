@@ -32,6 +32,7 @@ cp .env.example .env
 | `WAITLIST_RESEND_COOLDOWN_MINUTES` | No | `15` | A re-join of a pending waitlist entry inside this window sends no new confirmation email (`app.waitlist.resend-cooldown-minutes`) |
 | `WAITLIST_PER_EMAIL_REFILL_HOURS` | No | `24` | Refill window of the per-address confirmation-email budget (3 per window by default, `app.waitlist.per-email-refill-hours`) |
 | `WAITLIST_INVITE_SEND_TIMEOUT_MS` | No | `10000` | Maximum time the waitlist convert waits for the invite email to send; must be > 0 (`app.waitlist.invite-send-timeout-ms`) |
+| `PHOTO_MEDIUM_BACKFILL_ENABLED` | No | `false` | When `true`, generates the 800px card rendition for existing photos that lack one, once at startup (`app.photos.medium-backfill.enabled`). See [Photo medium rendition backfill](#photo-medium-rendition-backfill) |
 
 All variables have development defaults. For production, **`JWT_SECRET`**, **`DATABASE_PASSWORD`**, **`S3_ACCESS_KEY`**, and **`S3_SECRET_KEY`** must be overridden with secure values.
 
@@ -187,6 +188,22 @@ app:
 **Converting an entry to an invite.** `POST /api/admin/waitlist/{id}/invite` (the convert) creates the invite and sends the invite email in one transaction. The send is bounded by `WAITLIST_INVITE_SEND_TIMEOUT_MS` (default 10000). If the send fails or times out, the whole conversion is rolled back and the operator gets a retryable `502 WAITLIST_INVITE_DELIVERY_FAILED`. The log line names only the exception type, never the address or the code.
 
 **Known residual: late delivery after a timeout.** If the mail provider ignores the timeout's interrupt, a timed-out send may still deliver its email later. That code belongs to the rolled-back conversion and was never saved, so redeeming it at sign-up fails with the generic invite error. When the operator retries the convert, the new email carries a valid code. Any real email provider added later must bound its own network I/O (connect and read timeouts) so a send can't hang past the timeout.
+
+### Photo medium rendition backfill
+
+```yaml
+app:
+  photos:
+    medium-backfill:
+      enabled: ${PHOTO_MEDIUM_BACKFILL_ENABLED:false}
+```
+
+New photos get an 800px card rendition (`medium/...`, JPEG, aspect preserved, long edge capped at 800px, never upscaled) at upload confirm. Photos confirmed before this feature have no medium key, and the discovery feed returns `null` for `catPhotoMedium` / `userPhotoMedium` on them until they are backfilled.
+
+- **Trigger.** Set `PHOTO_MEDIUM_BACKFILL_ENABLED=true` for one deploy. After the application is ready, a single daemon thread named `photo-medium-backfill` processes ACTIVE user and cat photos with no medium key, in batches of 50. Startup and readiness are not delayed, and a failure in the job never stops the app. There is no HTTP endpoint for it.
+- **Idempotent and resumable.** Keys are deterministic and the key is written with a guarded update (`WHERE medium_s3_key IS NULL`), so re-running only processes rows still missing a key. A second pass over a fully backfilled database processes zero rows. PENDING photos are never touched.
+- **Failures.** A photo whose original cannot be read or decoded is logged at `WARN` (photo id and exception type only), counted as failed, and left with a `NULL` key; the pass continues. Look for the final `Medium rendition backfill finished: ... processed=N failed=M` line.
+- **Operating it.** Enable it on a single instance for one deploy, watch the `photo-medium-backfill` log lines, then set the variable back to `false`. Running it on several instances at once is safe but wasteful.
 
 ### OpenAPI
 
