@@ -3,18 +3,18 @@ gsd_state_version: "1.0"
 milestone: v2.2
 status: completed
 stopped_at: Phase 18 complete — all phases complete
-last_updated: "2026-10-05T13:32:41.769Z"
-last_activity: 2026-10-05
+last_updated: "2026-11-23T14:29:02.958Z"
+last_activity: 2026-11-23
 last_activity_desc: Milestone v2.2 completed and archived
-state_head: 82534c492a8980608045c297126033999b9e67a8
+state_head: 33ace4875ce2ce74bae44609bf6ffcc724ea9ac0
+milestone_name: Safety, Moderation & Gated Access
+current_phase: 18
+current_phase_name: "Address tech debt: post-block redelivery + waitlist review warnings"
 progress:
   total_phases: 6
   completed_phases: 6
   total_plans: 35
   completed_plans: 35
-milestone_name: Safety, Moderation & Gated Access
-current_phase: 18
-current_phase_name: "Address tech debt: post-block redelivery + waitlist review warnings"
 ---
 
 # Project State
@@ -73,7 +73,7 @@ Resume file: None
 Phase: Milestone v2.2 complete
 Plan: —
 Status: Awaiting next milestone
-Last activity: 2026-10-05 — Milestone v2.2 completed and archived
+Last activity: 2026-11-23 - Completed quick task 261123-j8f: Add 800px card rendition (catPhotoMedium/userPhotoMedium) to discovery feed
 
 ## Operator Next Steps
 
@@ -120,6 +120,12 @@ Last activity: 2026-10-05 — Milestone v2.2 completed and archived
 ### Blockers/Concerns
 
 - ⚠️ [Phase 17] Before launch: confirm the production reverse-proxy shape (connect address, `X-Forwarded-For` append vs overwrite, bare-IP hops) and set `RATE_LIMIT_TRUSTED_PROXIES` + `WAITLIST_ALLOWED_ORIGINS` to match exactly (deferred UAT test 3)
+
+### Quick Tasks Completed
+
+| # | Description | Date | Commit | Directory |
+|---|-------------|------|--------|-----------|
+| 261123-j8f | Add 800px card rendition (catPhotoMedium/userPhotoMedium) to discovery feed with upload-time generation and backfill | 2026-11-23 | 33ace48 | [261123-j8f-add-800px-card-rendition-catphotomedium-](./quick/261123-j8f-add-800px-card-rendition-catphotomedium-/) |
 
 ## Deferred Items
 
