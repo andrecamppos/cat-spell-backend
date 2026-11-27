@@ -3,10 +3,10 @@ gsd_state_version: "1.0"
 milestone: v2.2
 status: completed
 stopped_at: Phase 18 complete — all phases complete
-last_updated: "2026-11-23T14:29:02.958Z"
+last_updated: "2026-11-27T13:09:41.920Z"
 last_activity: 2026-11-23
 last_activity_desc: Milestone v2.2 completed and archived
-state_head: 33ace4875ce2ce74bae44609bf6ffcc724ea9ac0
+state_head: 5d4c63959f2dd73d5ef5c637d41f700f7fbcefec
 milestone_name: Safety, Moderation & Gated Access
 current_phase: 18
 current_phase_name: "Address tech debt: post-block redelivery + waitlist review warnings"
@@ -126,6 +126,7 @@ Last activity: 2026-11-23 - Completed quick task 261123-j8f: Add 800px card rend
 | # | Description | Date | Commit | Directory |
 |---|-------------|------|--------|-----------|
 | 261123-j8f | Add 800px card rendition (catPhotoMedium/userPhotoMedium) to discovery feed with upload-time generation and backfill | 2026-11-23 | 33ace48 | [261123-j8f-add-800px-card-rendition-catphotomedium-](./quick/261123-j8f-add-800px-card-rendition-catphotomedium-/) |
+| 261127-i7a | Fix Android push bugs (aps, channel/tag) | 2026-11-27 | 5d4c639 | [261127-i7a-fix-android-push-bugs-apns-aps-and-chann](./quick/261127-i7a-fix-android-push-bugs-apns-aps-and-chann/) |
 
 ## Deferred Items
 
