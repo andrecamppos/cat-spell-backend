@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 import org.springframework.transaction.annotation.Transactional
+import java.time.Instant
 import java.util.UUID
 
 interface CatPhotoRepository : JpaRepository<CatPhoto, UUID> {
@@ -14,6 +15,8 @@ interface CatPhotoRepository : JpaRepository<CatPhoto, UUID> {
     fun countByCatProfileIdAndStatus(catProfileId: UUID, status: String): Int
     fun findByIdAndCatProfileId(id: UUID, catProfileId: UUID): CatPhoto?
     fun findByCatProfileId(catProfileId: UUID): List<CatPhoto>
+    fun findByStatusAndCreatedAtBefore(status: String, cutoff: Instant): List<CatPhoto>
+    fun findByCatProfileIdAndStatusAndCreatedAtBefore(catProfileId: UUID, status: String, cutoff: Instant): List<CatPhoto>
 
     @Query(
         "SELECT p.id AS id, p.catProfile.id AS ownerId, p.s3Key AS s3Key FROM CatPhoto p " +

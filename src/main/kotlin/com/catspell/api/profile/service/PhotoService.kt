@@ -6,22 +6,46 @@ import com.catspell.api.common.exception.PhotoLimitExceededException
 import com.catspell.api.common.exception.ResourceNotFoundException
 import com.catspell.api.profile.model.*
 import net.coobird.thumbnailator.Thumbnails
+import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 
 @Service
 class PhotoService(
     private val userPhotoRepository: UserPhotoRepository,
     private val storageService: StorageService,
-    private val userRepository: UserRepository
+    private val userRepository: UserRepository,
+    @Value("\${app.photos.pending-expiry-minutes:30}") private val pendingExpiryMinutes: Long
 ) {
     companion object {
         private const val MAX_PHOTOS = 6
         private const val MAX_FILE_SIZE_BYTES = 10_485_760L
         private val ALLOWED_CONTENT_TYPES = setOf("image/jpeg", "image/png")
+        private val log = LoggerFactory.getLogger(PhotoService::class.java)
+    }
+
+    private fun pendingCutoff(): Instant = Instant.now().minus(Duration.ofMinutes(pendingExpiryMinutes))
+
+    private fun expire(stale: List<UserPhoto>) {
+        stale.forEach { p ->
+            runCatching { storageService.deleteObject(p.s3Key) }
+                .onFailure { log.warn("Could not delete expired pending object {}: {}", p.s3Key, it.message) }
+        }
+        userPhotoRepository.deleteAll(stale)
+    }
+
+    /** Deletes PENDING rows (and any uploaded object) older than the expiry window, for all users. */
+    @Transactional
+    fun expireStalePending(): Int {
+        val stale = userPhotoRepository.findByStatusAndCreatedAtBefore("PENDING", pendingCutoff())
+        expire(stale)
+        return stale.size
     }
 
     @Transactional
@@ -29,6 +53,8 @@ class PhotoService(
         if (request.contentType !in ALLOWED_CONTENT_TYPES) {
             throw InvalidPhotoTypeException()
         }
+
+        expire(userPhotoRepository.findByUserIdAndStatusAndCreatedAtBefore(userId, "PENDING", pendingCutoff()))
 
         val activeCount = userPhotoRepository.countByUserIdAndStatus(userId, "ACTIVE") +
             userPhotoRepository.countByUserIdAndStatus(userId, "PENDING")

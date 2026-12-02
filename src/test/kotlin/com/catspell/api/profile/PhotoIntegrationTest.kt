@@ -161,6 +161,22 @@ class PhotoIntegrationTest : BaseIntegrationTest() {
     }
 
     @Test
+    fun `stale pending uploads stop counting toward the limit`() {
+        val token = registerAndGetToken("photo-stale@example.com")
+        createProfile(token)
+
+        repeat(6) { i -> requestUploadUrl(token, fileName = "stale$i.jpg") }
+        jdbcTemplate.update("UPDATE user_photos SET created_at = now() - interval '2 hours' WHERE status = 'PENDING'")
+
+        // All six slots are held by expired PENDING rows; a new request must succeed and purge them.
+        requestUploadUrl(token, fileName = "fresh.jpg")
+        val pending = jdbcTemplate.queryForObject(
+            "SELECT count(*) FROM user_photos WHERE status = 'PENDING'", Int::class.java
+        )
+        org.junit.jupiter.api.Assertions.assertEquals(1, pending)
+    }
+
+    @Test
     fun `confirm upload successfully`() {
         val token = registerAndGetToken("photo-confirm@example.com")
         createProfile(token)
