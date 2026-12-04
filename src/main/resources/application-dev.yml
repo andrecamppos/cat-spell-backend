@@ -1,4 +1,8 @@
 spring:
+  # Local dev only: load KEY=value pairs from ./.env (gitignored). Real OS environment
+  # variables still take precedence. Not loaded outside the "dev" profile.
+  config:
+    import: optional:file:.env[.properties]
   jpa:
     show-sql: true
     properties:
