@@ -22,6 +22,10 @@ cp .env.example .env
 | `S3_BUCKET` | Yes | `catspell-photos` | S3 bucket name for photos |
 | `S3_ACCESS_KEY` | Yes | `catspell` | S3 access key |
 | `S3_SECRET_KEY` | Yes | `catspell123` | S3 secret key |
+| `EMAIL_ENABLED` | No | `false` | `true` sends real email through Resend; `false` uses the no-op logging sender (`email.enabled`) |
+| `RESEND_API_KEY` | When `EMAIL_ENABLED=true` | — | Resend API key. Startup fails if blank while enabled (`email.resend.api-key`) |
+| `EMAIL_FROM` | When `EMAIL_ENABLED=true` | — | Sender address on a domain verified in Resend, e.g. `Cat Spell <noreply@yourdomain.com>`. Startup fails if blank while enabled (`email.from`) |
+| `RESEND_TIMEOUT_MS` | No | `5000` | Connect and request timeout for each Resend call (`email.resend.timeout-ms`) |
 | `RATE_LIMIT_CAPACITY` | No | `10` | Auth endpoint requests per client IP per minute (`rate-limit.capacity`) |
 | `RATE_LIMIT_WAITLIST_CAPACITY` | No | `10` | `POST /api/waitlist` requests per client IP per minute (`rate-limit.waitlist-capacity`) |
 | `RATE_LIMIT_ADMIN_CAPACITY` | No | `5` | Requests to any `/api/admin` path per client IP per minute, every method, successes included (`rate-limit.admin-capacity`) |
@@ -65,6 +69,22 @@ spring:
 
 - **`ddl-auto: validate`** — Hibernate validates the schema against entities but does not modify it. All schema changes go through Flyway migrations.
 - **`open-in-view: false`** — Disables the Open Session in View anti-pattern.
+
+### Email
+
+```yaml
+email:
+  enabled: ${EMAIL_ENABLED:false}
+  from: ${EMAIL_FROM:}
+  resend:
+    api-key: ${RESEND_API_KEY:}
+    timeout-ms: ${RESEND_TIMEOUT_MS:5000}
+```
+
+- **Sender selection.** `email.enabled=false` (default) activates `LoggingEmailSender`, which logs a masked recipient and subject and sends nothing. `true` activates `ResendEmailSender`, which posts to the Resend HTTP API.
+- **Prerequisites.** Verify your sending domain in Resend (SPF/DKIM DNS records), create an API key, and set `EMAIL_FROM` to an address on that domain. The app fails at startup if `RESEND_API_KEY` or `EMAIL_FROM` is blank while enabled.
+- **Failure handling.** A non-2xx response, timeout or network error returns an error result instead of throwing. Logs record only the HTTP status or exception type, never the address or body.
+- **Bounded I/O.** Connect and request timeouts both use `RESEND_TIMEOUT_MS`, which satisfies the waitlist convert's requirement that a provider can't hang past `WAITLIST_INVITE_SEND_TIMEOUT_MS`. Keep it below that value.
 
 ### JWT
 

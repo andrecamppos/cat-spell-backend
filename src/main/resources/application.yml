@@ -34,6 +34,10 @@ push:
 
 email:
   enabled: ${EMAIL_ENABLED:false}
+  from: ${EMAIL_FROM:}   # e.g. "Cat Spell <noreply@yourdomain.com>"; required when enabled
+  resend:
+    api-key: ${RESEND_API_KEY:}
+    timeout-ms: ${RESEND_TIMEOUT_MS:5000}
 
 rate-limit:
   capacity: ${RATE_LIMIT_CAPACITY:10}   # auth endpoints: requests per client IP per minute
