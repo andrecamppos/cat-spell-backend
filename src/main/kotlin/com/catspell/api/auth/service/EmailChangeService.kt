@@ -9,6 +9,7 @@ import com.catspell.api.common.exception.ResourceNotFoundException
 import com.catspell.api.common.ratelimit.RateLimitBuckets
 import com.catspell.api.email.service.EmailChangeEmailRenderer
 import com.catspell.api.email.service.EmailSender
+import com.catspell.api.email.service.sendLogged
 import io.github.bucket4j.Bucket
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
@@ -93,7 +94,7 @@ class EmailChangeService(
 
         // Send the confirm link to the NEW address only — never to the current account email (D-05).
         val message = emailChangeEmailRenderer.render(newEmail, rawToken)
-        emailSender.send(message)
+        emailSender.sendLogged(message, "email-change")
     }
 
     private fun generateRawToken(): String {

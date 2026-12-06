@@ -2,6 +2,7 @@ package com.catspell.api.moderation.event
 
 import com.catspell.api.email.service.EmailSender
 import com.catspell.api.email.service.ReportEmailRenderer
+import com.catspell.api.email.service.sendLogged
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.scheduling.annotation.Async
@@ -29,7 +30,7 @@ class ReportNotificationListener(
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     fun onReportCreated(event: ReportCreatedEvent) {
         try {
-            emailSender.send(reportEmailRenderer.render(operatorEmail, event))
+            emailSender.sendLogged(reportEmailRenderer.render(operatorEmail, event), "operator-report")
         } catch (e: Exception) {
             log.warn("Operator report email failed for report {}: {}", event.reportId, e.message)
         }

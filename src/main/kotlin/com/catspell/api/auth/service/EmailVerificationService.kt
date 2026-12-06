@@ -7,6 +7,7 @@ import com.catspell.api.auth.model.UserRepository
 import com.catspell.api.common.ratelimit.RateLimitBuckets
 import com.catspell.api.email.service.EmailSender
 import com.catspell.api.email.service.EmailVerificationEmailRenderer
+import com.catspell.api.email.service.sendLogged
 import io.github.bucket4j.Bucket
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
@@ -60,7 +61,7 @@ class EmailVerificationService(
         emailVerificationTokenRepository.save(verificationToken)
 
         val message = emailVerificationEmailRenderer.render(user.email, rawToken)
-        emailSender.send(message)
+        emailSender.sendLogged(message, "email-verification")
     }
 
     /**

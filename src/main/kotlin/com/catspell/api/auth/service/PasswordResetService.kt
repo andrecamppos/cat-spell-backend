@@ -6,6 +6,7 @@ import com.catspell.api.auth.model.UserRepository
 import com.catspell.api.common.ratelimit.RateLimitBuckets
 import com.catspell.api.email.service.EmailSender
 import com.catspell.api.email.service.PasswordResetEmailRenderer
+import com.catspell.api.email.service.sendLogged
 import io.github.bucket4j.Bucket
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
@@ -73,7 +74,7 @@ class PasswordResetService(
         passwordResetTokenRepository.save(resetToken)
 
         val message = passwordResetEmailRenderer.render(user.email, rawToken)
-        emailSender.send(message)
+        emailSender.sendLogged(message, "password-reset")
     }
 
     private fun generateRawToken(): String {
