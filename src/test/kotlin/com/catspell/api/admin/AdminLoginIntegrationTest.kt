@@ -19,11 +19,18 @@ import org.springframework.context.annotation.Import
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultActions
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
+import java.security.MessageDigest
+import java.sql.Timestamp
+import java.time.Duration
+import java.time.Instant
+import java.util.HexFormat
+import java.util.UUID
 
 /**
  * ADM-08 / ADM-10 / ADM-12 / D-13: the password step of the two-step admin login. A correct password yields only a
@@ -132,6 +139,128 @@ class AdminLoginIntegrationTest : BaseIntegrationTest() {
 
         assertEquals("TOTP_REQUIRED", json["status"].asText())
         assertNotNull(json["challengeToken"])
+    }
+
+    // ---- Plan 19-10: second step helpers ----
+
+    private val userAgent = "AdminLoginTest/1.0"
+
+    private fun challengeFor(email: String = "ops@example.com"): String =
+        body(login(email, AdminTestSupport.DEFAULT_PASSWORD).andExpect(status().isOk))["challengeToken"].asText()
+
+    private fun postTotp(challenge: String, code: String): ResultActions =
+        mockMvc.perform(
+            post("/api/admin/auth/totp")
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("User-Agent", userAgent)
+                .content(objectMapper.writeValueAsString(mapOf("challengeToken" to challenge, "code" to code)))
+        )
+
+    private fun sha256Hex(raw: String): String =
+        HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8)))
+
+    private fun instantOf(sql: String, vararg args: Any): Instant =
+        jdbcTemplate.queryForObject(sql, Timestamp::class.java, *args)!!.toInstant()
+
+    private fun auditCount(action: String): Int =
+        jdbcTemplate.queryForObject("SELECT COUNT(*) FROM admin_audit_log WHERE action = ?", Int::class.java, action)!!
+
+    private fun latestAudit(action: String): Map<String, Any?> =
+        jdbcTemplate.queryForMap("SELECT * FROM admin_audit_log WHERE action = ? ORDER BY id DESC LIMIT 1", action)
+
+    /** Every row of every admin table rendered as text, for raw-token absence checks. */
+    private fun allAdminTablesText(): String =
+        listOf("admins", "admin_sessions", "admin_refresh_tokens", "admin_audit_log").joinToString("\n") { table ->
+            jdbcTemplate.queryForList("SELECT t::text FROM $table t", String::class.java).joinToString("\n")
+        }
+
+    // ---- Task 1: password, then code, then session ----
+
+    @Test
+    fun `password then a current code returns a session body with no-store`() {
+        val secret = totpService.generateSecret()
+        support.createAdmin(totpSecret = secret)
+        val challenge = challengeFor()
+
+        val result = postTotp(challenge, support.totpCode(secret))
+            .andExpect(status().isOk)
+            .andExpect(header().string("Cache-Control", "no-store"))
+        val json = body(result)
+
+        assertEquals("Bearer", json["tokenType"].asText())
+        assertTrue(json["accessToken"].asText().isNotBlank())
+        assertTrue(json["refreshToken"].asText().isNotBlank())
+        assertTrue(json["accessTokenExpiresAt"].asText().isNotBlank())
+        assertTrue(json["sessionExpiresAt"].asText().isNotBlank())
+        assertEquals(1, count("admin_sessions"))
+    }
+
+    @Test
+    fun `the session expires 8 hours after login and the access token 900 seconds after`() {
+        val secret = totpService.generateSecret()
+        val admin = support.createAdmin(totpSecret = secret)
+        val challenge = challengeFor()
+
+        val json = body(postTotp(challenge, support.totpCode(secret)).andExpect(status().isOk))
+
+        val claims = jwtService.parseAccess(json["accessToken"].asText())
+        assertEquals(admin.id, claims.adminId)
+        val session = jdbcTemplate.queryForMap("SELECT * FROM admin_sessions")
+        assertEquals(session["id"], claims.sessionId)
+        assertEquals(admin.id, session["admin_id"])
+        assertEquals(ADMIN_TEST_ANCHOR.plus(Duration.ofHours(8)), (session["expires_at"] as java.sql.Timestamp).toInstant())
+        assertEquals(ADMIN_TEST_ANCHOR, (session["created_at"] as java.sql.Timestamp).toInstant())
+        assertEquals(userAgent, session["user_agent"])
+        assertEquals("127.0.0.1", session["ip"])
+        assertEquals(ADMIN_TEST_ANCHOR.plusSeconds(900), claims.expiresAt)
+        assertEquals(ADMIN_TEST_ANCHOR.plusSeconds(900), Instant.parse(json["accessTokenExpiresAt"].asText()))
+        assertEquals(ADMIN_TEST_ANCHOR.plus(Duration.ofHours(8)), Instant.parse(json["sessionExpiresAt"].asText()))
+    }
+
+    @Test
+    fun `the refresh token is stored only as its sha256 hex and the raw value is in no admin table`() {
+        val secret = totpService.generateSecret()
+        support.createAdmin(totpSecret = secret)
+        val challenge = challengeFor()
+
+        val json = body(postTotp(challenge, support.totpCode(secret)).andExpect(status().isOk))
+        val raw = json["refreshToken"].asText()
+        val access = json["accessToken"].asText()
+
+        val row = jdbcTemplate.queryForMap("SELECT * FROM admin_refresh_tokens")
+        assertEquals(sha256Hex(raw), row["token_hash"])
+        assertEquals(1, count("admin_refresh_tokens"))
+        assertEquals(ADMIN_TEST_ANCHOR.plus(Duration.ofHours(8)), (row["expires_at"] as java.sql.Timestamp).toInstant())
+        assertNull(row["used_at"])
+        assertEquals(43, raw.length)
+
+        val everything = allAdminTablesText()
+        assertTrue(!everything.contains(raw), "the raw refresh token must not be stored anywhere")
+        assertTrue(!everything.contains(access), "the access token must not be stored anywhere")
+        assertTrue(!everything.contains(challenge), "the challenge token must not be stored anywhere")
+    }
+
+    @Test
+    fun `the access token authenticates and the success is audited with counters reset`() {
+        val secret = totpService.generateSecret()
+        support.createAdmin(totpSecret = secret)
+        repeat(2) { login("ops@example.com", "Wrong-Password-123").andExpect(status().isUnauthorized) }
+        assertEquals(2, jdbcTemplate.queryForObject("SELECT failed_attempts FROM admins", Int::class.java))
+        val challenge = challengeFor()
+
+        val json = body(postTotp(challenge, support.totpCode(secret)).andExpect(status().isOk))
+
+        mockMvc.perform(get("/api/admin/does-not-exist").header("Authorization", support.bearer(json["accessToken"].asText())))
+            .andExpect(status().isNotFound)
+        assertEquals(1, auditCount("ADMIN_LOGIN_SUCCESS"))
+        val row = latestAudit("ADMIN_LOGIN_SUCCESS")
+        assertEquals("SESSION", row["target_type"])
+        assertEquals(jdbcTemplate.queryForObject("SELECT id FROM admin_sessions", UUID::class.java).toString(), row["target_id"])
+        assertEquals("SUCCESS", row["outcome"])
+        val admin = jdbcTemplate.queryForMap("SELECT * FROM admins")
+        assertEquals(0, admin["failed_attempts"])
+        assertNull(admin["failure_window_started_at"])
+        assertNull(admin["locked_until"])
     }
 
     // ---- Task 3: enumeration safety, failure evidence and input edges ----
