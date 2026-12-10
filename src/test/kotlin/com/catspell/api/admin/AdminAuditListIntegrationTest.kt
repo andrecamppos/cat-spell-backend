@@ -8,6 +8,7 @@ import com.catspell.api.admin.audit.AdminRequestMeta
 import com.catspell.api.common.security.JwtService
 import com.jayway.jsonpath.JsonPath
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -179,5 +180,137 @@ class AdminAuditListIntegrationTest : BaseIntegrationTest() {
             keys
         )
         result.andExpect(jsonPath("$.nextCursor").value(null as Any?))
+    }
+
+    // ---- Task 2: filters, date range, validation ----------------------------------------------------------
+
+    private fun idsOf(token: String, vararg params: Pair<String, String>): List<Long> =
+        ids(list(token, *params).andExpect(status().isOk).body())
+
+    @Test
+    fun `single and combined filters return exactly the matching rows newest first`() {
+        val token = support.authenticated().token
+        val a = UUID.randomUUID()
+        val b = UUID.randomUUID()
+        val r1 = insertRow(actor = a, action = AdminAuditAction.ADMIN_DISABLED, targetType = "ADMIN", targetId = "t1")
+        val r2 = insertRow(
+            actor = b, action = AdminAuditAction.ADMIN_DISABLED, outcome = AdminAuditOutcome.FAILURE,
+            targetType = "ADMIN", targetId = "t2"
+        )
+        val r3 = insertRow(actor = a, action = AdminAuditAction.INVITE_ISSUED, targetType = "INVITE", targetId = "i1")
+        val r4 = insertRow(actor = b, action = AdminAuditAction.WAITLIST_CONVERTED, targetType = "WAITLIST", targetId = "w1")
+        val r5 = insertRow(
+            actor = null, action = AdminAuditAction.ADMIN_LOGIN_FAILED, outcome = AdminAuditOutcome.FAILURE,
+            attemptedEmail = "ghost@example.com"
+        )
+        val r6 = insertRow(
+            actor = a, action = AdminAuditAction.ADMIN_ENABLED, outcome = AdminAuditOutcome.FAILURE,
+            targetType = "ADMIN", targetId = "t1"
+        )
+
+        assertEquals(listOf(r6, r5, r4, r3, r2, r1), idsOf(token))
+        assertEquals(listOf(r6, r3, r1), idsOf(token, "actor" to a.toString()))
+        assertEquals(listOf(r4, r2), idsOf(token, "actor" to b.toString()))
+        assertEquals(listOf(r2, r1), idsOf(token, "action" to "ADMIN_DISABLED"))
+        assertEquals(listOf(r6, r2, r1), idsOf(token, "targetType" to "ADMIN"))
+        assertEquals(listOf(r6, r1), idsOf(token, "targetId" to "t1"))
+        assertEquals(listOf(r6, r5, r2), idsOf(token, "outcome" to "FAILURE"))
+        assertEquals(listOf(r4, r3, r1), idsOf(token, "outcome" to "SUCCESS"))
+
+        assertEquals(listOf(r6), idsOf(token, "actor" to a.toString(), "outcome" to "FAILURE"))
+        assertEquals(
+            listOf(r6, r1),
+            idsOf(token, "actor" to a.toString(), "targetType" to "ADMIN", "targetId" to "t1")
+        )
+        assertEquals(emptyList<Long>(), idsOf(token, "actor" to b.toString(), "action" to "INVITE_ISSUED"))
+
+        // The null-actor failed-login row is found by outcome and never by an actor filter.
+        assertTrue(r5 in idsOf(token, "outcome" to "FAILURE"))
+        assertTrue(r5 !in idsOf(token, "actor" to a.toString()))
+        assertTrue(r5 !in idsOf(token, "actor" to b.toString()))
+    }
+
+    @Test
+    fun `date range is half open to the microsecond`() {
+        val token = support.authenticated().token
+        val t = at(100)
+        val before = insertRow(occurredAt = t.minusNanos(1000))
+        val exact = insertRow(occurredAt = t)
+        val after = insertRow(occurredAt = t.plusNanos(1000))
+
+        assertEquals(listOf(after, exact), idsOf(token, "from" to t.toString()))
+        assertEquals(listOf(after, exact, before), idsOf(token, "from" to t.minusNanos(1000).toString()))
+        assertEquals(listOf(before), idsOf(token, "to" to t.toString()))
+        assertEquals(listOf(exact, before), idsOf(token, "to" to t.plusNanos(1000).toString()))
+        assertEquals(listOf(exact), idsOf(token, "from" to t.toString(), "to" to t.plusNanos(1000).toString()))
+
+        val empty = list(token, "from" to t.toString(), "to" to t.toString()).andExpect(status().isOk).body()
+        assertEquals(emptyList<Long>(), ids(empty))
+        assertEquals(null, nextCursor(empty))
+
+        list(token, "from" to t.plusNanos(1000).toString(), "to" to t.toString()).andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `iso instants with and without fractions are accepted and bad dates are 400`() {
+        val token = support.authenticated().token
+        val row = insertRow(occurredAt = at(0, 500_000))
+
+        assertEquals(listOf(row), idsOf(token, "from" to "2031-03-04T05:06:07Z"))
+        assertEquals(listOf(row), idsOf(token, "from" to "2031-03-04T05:06:07.500000Z"))
+        assertEquals(listOf(row), idsOf(token, "to" to "2031-03-04T05:06:08Z"))
+        assertEquals(listOf(row), idsOf(token, "to" to "2031-03-04T05:06:07.5000001Z"))
+
+        for (bad in listOf("yesterday", "2030-13-45T00:00:00Z", "", "2031-03-04", "1700000000")) {
+            list(token, "from" to bad).andExpect(status().isBadRequest)
+            list(token, "to" to bad).andExpect(status().isBadRequest)
+        }
+
+        val none = list(token, "from" to "2040-01-01T00:00:00Z", "to" to "2040-01-02T00:00:00Z")
+            .andExpect(status().isOk).body()
+        assertEquals(emptyList<Long>(), ids(none))
+        assertEquals(null, nextCursor(none))
+    }
+
+    @Test
+    fun `invalid enum and uuid filters are 400 problem bodies and injection text is data`() {
+        val token = support.authenticated().token
+        insertRow(targetType = "ADMIN", targetId = "1")
+
+        for ((name, value) in listOf(
+            "action" to "NOT_AN_ACTION",
+            "action" to "admin_disabled",
+            "action" to "",
+            "outcome" to "MAYBE",
+            "outcome" to "success",
+            "actor" to "not-a-uuid"
+        )) {
+            list(token, name to value)
+                .andExpect(status().isBadRequest)
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        }
+
+        for (hostile in listOf("x' OR '1'='1", "%", "'; DROP TABLE admin_audit_log; --", "1 OR 1=1")) {
+            assertEquals(emptyList<Long>(), idsOf(token, "targetId" to hostile))
+            assertEquals(emptyList<Long>(), idsOf(token, "targetType" to hostile))
+        }
+        assertEquals(1L, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM admin_audit_log", Long::class.java))
+    }
+
+    @Test
+    fun `a failed login row with attempted email and no actor is retrievable`() {
+        val token = support.authenticated().token
+        val id = insertRow(
+            actor = null, action = AdminAuditAction.ADMIN_LOGIN_FAILED, outcome = AdminAuditOutcome.FAILURE,
+            attemptedEmail = "ghost@example.com", details = "unknown_account", ip = "198.51.100.7"
+        )
+
+        val body = list(token, "action" to "ADMIN_LOGIN_FAILED", "outcome" to "FAILURE")
+            .andExpect(status().isOk).body()
+
+        assertEquals(listOf(id), ids(body))
+        assertEquals("ghost@example.com", JsonPath.read<String>(body, "$.items[0].attemptedEmail"))
+        assertEquals(null, JsonPath.read<String?>(body, "$.items[0].actorAdminId"))
+        assertEquals("unknown_account", JsonPath.read<String>(body, "$.items[0].details"))
     }
 }
