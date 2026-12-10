@@ -93,7 +93,7 @@ _Full phase details: `.planning/milestones/v2.2-ROADMAP.md`_
   4. The invite-issuance and waitlist operator endpoints work at their existing URLs with an admin JWT, and the old `X-Admin-Token` header no longer grants access anywhere.
   5. Every admin login (success or failure) and every admin mutation writes an append-only audit row in the same transaction, and actions that moderate users or content are rejected without a reason; an admin can list and filter the audit log, and audit rows cannot be updated or deleted.
 
-**Plans**: 9/16 plans executed
+**Plans**: 10/16 plans executed
 
 Plans:
 **Wave 1**
@@ -114,7 +114,7 @@ Plans:
 - [x] 19-13-PLAN.md — Audit log list with filters and keyset pagination
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 19-10-PLAN.md — TOTP verification, first-login enrollment and session issuance
+- [x] 19-10-PLAN.md — TOTP verification, first-login enrollment and session issuance
 - [ ] 19-11-PLAN.md — Forced and self-service password change
 - [ ] 19-12-PLAN.md — Admin account management API (create, disable, enable, reset, unlock)
 
@@ -205,7 +205,7 @@ Phases execute in numeric order: 19 → 20 → 21 → 22 → 23
 | 16. Invite-Only Access & Referral | v2.2 | 4/4 | ✅ Complete | 2026-10-01 |
 | 17. Waitlist / Landing-Page API | v2.2 | 9/9 | ✅ Complete | 2026-10-02 |
 | 18. Address tech debt: post-block redelivery + waitlist review warnings | v2.2 | 12/12 | ✅ Complete | 2026-10-05 |
-| 19. Admin Identity & Audit | v2.3 | 9/16 | In Progress | - |
+| 19. Admin Identity & Audit | v2.3 | 10/16 | In Progress | - |
 | 20. Sanction Enforcement | v2.3 | 0/TBD | Not started | - |
 | 21. Admin Actions & User Notices | v2.3 | 0/TBD | Not started | - |
 | 22. Reports Triage | v2.3 | 0/TBD | Not started | - |
