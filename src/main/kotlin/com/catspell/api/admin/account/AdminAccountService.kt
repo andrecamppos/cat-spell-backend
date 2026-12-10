@@ -8,6 +8,7 @@ import com.catspell.api.admin.auth.AdminLockoutPolicy
 import com.catspell.api.admin.auth.AdminPasswordService
 import com.catspell.api.admin.security.AdminPrincipal
 import com.catspell.api.admin.session.AdminSessionRepository
+import com.catspell.api.common.exception.AdminAuthException
 import com.catspell.api.common.exception.AdminConflictException
 import com.catspell.api.common.exception.ResourceNotFoundException
 import org.springframework.stereotype.Service
@@ -84,7 +85,7 @@ class AdminAccountService(
 
     /**
      * Disables another admin (D-05, D-06). Order matters for concurrency: refuse a self-action, lock every enabled admin
-     * row in id order, then lock and check the target, then guard against stranding the deployment. Two admins
+     * row in id order, then lock and check the target, then guard against stranding the deployment, then confirm the actor is still active. Two admins
      * disabling each other therefore serialize on the first locked row, and the loser re-reads the winner's committed
      * state and finds itself the last active admin. The target's sessions are revoked in the same transaction, so the
      * very next request of the target is refused although its access token has not expired.
@@ -99,6 +100,10 @@ class AdminAccountService(
         }
         if (activeIds.none { it != targetId }) {
             throw AdminConflictException("LAST_ACTIVE_ADMIN", "The last active admin cannot be disabled")
+        }
+        // An actor disabled between the filter check and this lock must not keep mutating other admins.
+        if (activeIds.none { it == principal.adminId }) {
+            throw AdminAuthException()
         }
 
         val now = clock.instant()

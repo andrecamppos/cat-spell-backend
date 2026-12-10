@@ -1,11 +1,19 @@
 package com.catspell.api.admin
 
 import com.catspell.api.BaseIntegrationTest
+import com.catspell.api.admin.account.Admin
+import com.catspell.api.admin.account.AdminAccountService
+import com.catspell.api.admin.audit.AdminRequestMeta
 import com.catspell.api.admin.auth.AdminPasswordService
+import com.catspell.api.admin.security.AdminPrincipal
+import com.catspell.api.common.exception.AdminAuthException
+import com.catspell.api.common.exception.AdminConflictException
+import com.catspell.api.common.exception.ResourceNotFoundException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -13,6 +21,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.context.annotation.Import
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultActions
@@ -24,6 +33,10 @@ import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 import java.util.UUID
+import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * D-04 / D-07 / D-08 / ADM-09 / ADM-12: the minimal admin management API under `/api/admin/admins`. Authentication
@@ -39,6 +52,7 @@ class AdminAccountLifecycleIntegrationTest : BaseIntegrationTest() {
     @Autowired lateinit var support: AdminTestSupport
     @Autowired lateinit var objectMapper: ObjectMapper
     @Autowired lateinit var passwordService: AdminPasswordService
+    @Autowired lateinit var accountService: AdminAccountService
 
     @BeforeEach
     fun setUp() {
@@ -463,6 +477,180 @@ class AdminAccountLifecycleIntegrationTest : BaseIntegrationTest() {
         assertEquals(before, adminsSnapshot())
         assertEquals(0, count("admin_sessions WHERE revoked_at IS NOT NULL"))
         assertEquals(0, auditTotal())
+    }
+
+    // ---- Task 3: last-active guard, mutual-disable race, concurrent creation, atomicity ----
+
+    /** Runs every task on its own thread behind a start latch and returns their results in order. */
+    private fun <T> race(vararg tasks: () -> T): List<T> {
+        val pool = Executors.newFixedThreadPool(tasks.size)
+        try {
+            val ready = CountDownLatch(tasks.size)
+            val start = CountDownLatch(1)
+            val futures = tasks.map { task ->
+                pool.submit(Callable {
+                    ready.countDown()
+                    start.await()
+                    task()
+                })
+            }
+            assertTrue(ready.await(30, TimeUnit.SECONDS))
+            start.countDown()
+            return futures.map { it.get(120, TimeUnit.SECONDS) }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    private fun principalOf(admin: Admin) =
+        AdminPrincipal(admin.id!!, admin.email, UUID.randomUUID())
+
+    private fun enabledCount(): Int = count("admins WHERE enabled = true")
+
+    @Test
+    fun `the last active admin cannot be disabled even by an actor that is already disabled`() {
+        val actor = support.createAdmin(email = "a@example.com", enabled = false)
+        val onlyActive = support.createAdmin(email = "b@example.com")
+        val before = adminsSnapshot()
+
+        val ex = assertThrows(AdminConflictException::class.java) {
+            accountService.disable(principalOf(actor), onlyActive.id!!, "cleanup", AdminRequestMeta.SYSTEM)
+        }
+
+        assertEquals("LAST_ACTIVE_ADMIN", ex.code)
+        assertEquals(before, adminsSnapshot())
+        assertEquals(0, auditTotal())
+    }
+
+    @Test
+    fun `an actor disabled in flight cannot keep disabling other admins`() {
+        val actor = support.createAdmin(email = "a@example.com", enabled = false)
+        support.createAdmin(email = "b@example.com")
+        val victim = support.createAdmin(email = "c@example.com")
+        val session = support.createSession(victim)
+        val before = adminsSnapshot()
+
+        assertThrows(AdminAuthException::class.java) {
+            accountService.disable(principalOf(actor), victim.id!!, "cleanup", AdminRequestMeta.SYSTEM)
+        }
+
+        assertEquals(before, adminsSnapshot())
+        assertEquals(0, auditTotal())
+        assertEquals(0, count("admin_sessions WHERE revoked_at IS NOT NULL AND id = '${session.id}'"))
+    }
+
+    @Test
+    fun `two admins disabling each other at once end with exactly one active admin and one success`() {
+        repeat(20) { round ->
+            cleanDatabase()
+            support.resetClock()
+            val a = support.authenticated("a@example.com")
+            val b = support.authenticated("b@example.com")
+
+            val results = race(
+                { act(a.token, b.admin.id!!, "disable", reasonBody("round $round")).andReturn().response },
+                { act(b.token, a.admin.id!!, "disable", reasonBody("round $round")).andReturn().response }
+            )
+
+            val statuses = results.map { it.status }
+            assertEquals(1, statuses.count { it == 200 }, "round $round statuses=$statuses")
+            // The loser is refused as the last active admin (409) or, when the winner committed before the loser's
+            // filter check ran, as a disabled admin with a revoked session (401, D-05). Never a second success.
+            val loser = results.first { it.status != 200 }
+            assertTrue(loser.status == 409 || loser.status == 401, "round $round statuses=$statuses")
+            if (loser.status == 409) {
+                assertEquals("LAST_ACTIVE_ADMIN", objectMapper.readTree(loser.contentAsString)["code"].asText())
+            }
+            assertEquals(1, enabledCount(), "round $round")
+            assertEquals(1, auditCount("ADMIN_DISABLED"), "round $round")
+            val survivorToken = if (results[0].status == 200) a.token else b.token
+            assertEquals(200, listStatus(survivorToken), "round $round")
+        }
+    }
+
+    @Test
+    fun `concurrent creation of the same email in different letter case yields one admin and one audit row`() {
+        repeat(5) { round ->
+            cleanDatabase()
+            support.resetClock()
+            val acting = support.authenticated("acting@example.com")
+
+            val results = race(
+                {
+                    createAdmin(
+                        acting.token,
+                        body("email" to "dup@example.com", "temporaryPassword" to TEMP_PASSWORD, "reason" to "one")
+                    ).andReturn().response
+                },
+                {
+                    createAdmin(
+                        acting.token,
+                        body("email" to "DUP@Example.COM", "temporaryPassword" to TEMP_PASSWORD, "reason" to "two")
+                    ).andReturn().response
+                }
+            )
+
+            assertEquals(listOf(201, 409), results.map { it.status }.sorted(), "round $round")
+            val conflict = results.first { it.status == 409 }
+            assertEquals("ADMIN_EMAIL_EXISTS", objectMapper.readTree(conflict.contentAsString)["code"].asText())
+            assertEquals(1, count("admins WHERE email = 'dup@example.com'"), "round $round")
+            assertEquals(2, count("admins"), "round $round")
+            assertEquals(1, auditCount("ADMIN_CREATED"), "round $round")
+        }
+    }
+
+    @Test
+    fun `with three admins a crossed disable never strands the deployment and audit rows match the successes`() {
+        repeat(10) { round ->
+            cleanDatabase()
+            support.resetClock()
+            val a = support.authenticated("a@example.com")
+            val b = support.authenticated("b@example.com")
+            val c = support.authenticated("c@example.com")
+
+            val results = race(
+                { act(a.token, b.admin.id!!, "disable", reasonBody("round $round")).andReturn().response },
+                { act(c.token, a.admin.id!!, "disable", reasonBody("round $round")).andReturn().response }
+            )
+
+            val statuses = results.map { it.status }
+            assertTrue(statuses.all { it == 200 || it == 401 || it == 409 }, "round $round statuses=$statuses")
+            assertTrue(enabledCount() >= 1, "round $round")
+            assertEquals(statuses.count { it == 200 }, auditCount("ADMIN_DISABLED"), "round $round")
+            assertEquals(3 - statuses.count { it == 200 }, enabledCount(), "round $round")
+        }
+    }
+
+    @Test
+    fun `a disable of an unknown target changes nothing and the flag change rolls back when the audit insert fails`() {
+        val actor = support.createAdmin(email = "a@example.com")
+        val target = support.createAdmin(email = "b@example.com", enabled = false)
+        val session = support.createSession(support.createAdmin(email = "c@example.com"))
+        val before = adminsSnapshot()
+
+        assertThrows(ResourceNotFoundException::class.java) {
+            accountService.disable(principalOf(actor), UUID.randomUUID(), "nobody", AdminRequestMeta.SYSTEM)
+        }
+        assertEquals(before, adminsSnapshot())
+        assertEquals(0, auditTotal())
+        assertEquals(0, count("admin_sessions WHERE revoked_at IS NOT NULL AND id = '${session.id}'"))
+
+        // The default test schema is built by Hibernate and lacks the V26 foreign key from audit rows to admins, so add
+        // it for this test: a principal with no admins row then makes the audit insert fail after the flag change.
+        jdbcTemplate.execute(
+            "ALTER TABLE admin_audit_log ADD CONSTRAINT fk_test_audit_actor FOREIGN KEY (actor_admin_id) REFERENCES admins(id)"
+        )
+        try {
+            val ghost = AdminPrincipal(UUID.randomUUID(), "ghost@example.com", UUID.randomUUID())
+            assertThrows(DataIntegrityViolationException::class.java) {
+                accountService.enable(ghost, target.id!!, "should roll back", AdminRequestMeta.SYSTEM)
+            }
+            assertEquals(false, adminRow("b@example.com")["enabled"])
+            assertEquals(before, adminsSnapshot())
+            assertEquals(0, auditTotal())
+        } finally {
+            jdbcTemplate.execute("ALTER TABLE admin_audit_log DROP CONSTRAINT IF EXISTS fk_test_audit_actor")
+        }
     }
 
     private companion object {
