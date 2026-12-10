@@ -8,9 +8,9 @@
 ### Admin Identity (ADM)
 
 - [ ] **ADM-01**: Admins authenticate with credentials separate from app users: own table, own JWT key, issuer and audience. An app JWT is rejected on admin routes and an admin JWT on user routes.
-- [ ] **ADM-08**: First admin is bootstrapped idempotently from environment variables. Admin login is rate-limited and locks out after repeated failures.
+- [x] **ADM-08**: First admin is bootstrapped idempotently from environment variables. Admin login is rate-limited and locks out after repeated failures.
 - [ ] **ADM-09**: Admin session is a 15-minute access token plus a rotating hashed refresh token with an 8-hour absolute cap. Disabling an admin takes effect on their next request.
-- [ ] **ADM-10**: Admin login requires TOTP as a second step. Codes are replay-protected and the secret is encrypted at rest.
+- [x] **ADM-10**: Admin login requires TOTP as a second step. Codes are replay-protected and the secret is encrypted at rest.
 - [ ] **ADM-11**: The legacy `X-Admin-Token` is retired. The invite and waitlist admin endpoints move to admin JWT auth at the same URLs.
 - [ ] **ADM-12**: Every admin mutation and every admin login (success or failure) writes an append-only audit row in the same transaction. A mandatory reason is required on actions.
 - [ ] **ADM-13**: Admin can list and filter the audit log.
@@ -69,9 +69,9 @@
 | Requirement | Phase | Status |
 |-------------|-------|--------|
 | ADM-01 | Phase 19 | Pending |
-| ADM-08 | Phase 19 | Pending |
+| ADM-08 | Phase 19 | Complete |
 | ADM-09 | Phase 19 | Pending |
-| ADM-10 | Phase 19 | Pending |
+| ADM-10 | Phase 19 | Complete |
 | ADM-11 | Phase 19 | Pending |
 | ADM-12 | Phase 19 | Pending |
 | ADM-13 | Phase 19 | Pending |
