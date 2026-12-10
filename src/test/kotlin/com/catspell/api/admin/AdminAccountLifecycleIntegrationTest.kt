@@ -18,10 +18,12 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultActions
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 import java.time.Duration
+import java.util.UUID
 
 /**
  * D-04 / D-07 / D-08 / ADM-09 / ADM-12: the minimal admin management API under `/api/admin/admins`. Authentication
@@ -202,7 +204,269 @@ class AdminAccountLifecycleIntegrationTest : BaseIntegrationTest() {
         ).andExpect(status().isUnauthorized)
     }
 
+    // ---- Task 2: disable, enable, reset TOTP, reset password, unlock ----
+
+    private fun act(token: String?, id: Any, action: String, requestBody: String): ResultActions {
+        val request = post("/api/admin/admins/$id/$action").contentType(MediaType.APPLICATION_JSON).content(requestBody)
+        if (token != null) request.header("Authorization", support.bearer(token))
+        return mockMvc.perform(request)
+    }
+
+    private fun reasonBody(reason: String = "operator decision") = body("reason" to reason)
+
+    private fun listStatus(token: String): Int =
+        mockMvc.perform(get("/api/admin/admins").header("Authorization", support.bearer(token)))
+            .andReturn().response.status
+
+    private fun adminRow(email: String): Map<String, Any?> =
+        jdbcTemplate.queryForMap("SELECT * FROM admins WHERE email = ?", email)
+
+    private fun adminsSnapshot(): List<Map<String, Any?>> =
+        jdbcTemplate.queryForList("SELECT * FROM admins ORDER BY email")
+
+    private fun revokedReasons(adminId: UUID): List<String?> =
+        jdbcTemplate.queryForList(
+            "SELECT revoked_reason FROM admin_sessions WHERE admin_id = ? AND revoked_at IS NOT NULL",
+            String::class.java,
+            adminId
+        )
+
+    private fun auditTotal(): Int = count("admin_audit_log")
+
+    private fun auditRow(action: String): Map<String, Any?> =
+        jdbcTemplate.queryForMap("SELECT * FROM admin_audit_log WHERE action = ?", action)
+
+    @Test
+    fun `disabling an admin cuts the unexpired token on the very next request and revokes every session`() {
+        val actor = support.authenticated("a@example.com")
+        val target = support.authenticated("b@example.com")
+        val secondSession = support.createSession(target.admin)
+        assertEquals(200, listStatus(target.token))
+
+        val summary = json(
+            act(actor.token, target.admin.id!!, "disable", reasonBody("left the team")).andExpect(status().isOk)
+        )
+
+        assertFalse(summary["enabled"].asBoolean())
+        assertEquals(401, listStatus(target.token))
+        assertEquals(401, listStatus(support.accessToken(target.admin, secondSession)))
+        assertEquals(listOf("ADMIN_DISABLED", "ADMIN_DISABLED"), revokedReasons(target.admin.id!!))
+        assertEquals(0, count("admin_sessions WHERE revoked_at IS NULL AND admin_id = '${target.admin.id}'"))
+        assertEquals(401, login("b@example.com", AdminTestSupport.DEFAULT_PASSWORD).andReturn().response.status)
+        assertEquals(1, auditCount("ADMIN_DISABLED"))
+        val audit = auditRow("ADMIN_DISABLED")
+        assertEquals("left the team", audit["reason"])
+        assertEquals(actor.admin.id.toString(), audit["actor_admin_id"].toString())
+        assertEquals(target.admin.id.toString(), audit["target_id"])
+        assertEquals("ADMIN", audit["target_type"])
+        assertEquals("SUCCESS", audit["outcome"])
+        // the actor is untouched and still works
+        assertEquals(200, listStatus(actor.token))
+    }
+
+    @Test
+    fun `enabling restores login, and repeating enable or disable is a 409 with no audit row`() {
+        val actor = support.authenticated("a@example.com")
+        val target = support.authenticated("b@example.com")
+        act(actor.token, target.admin.id!!, "disable", reasonBody()).andExpect(status().isOk)
+        assertEquals(1, auditTotal())
+
+        act(actor.token, target.admin.id!!, "disable", reasonBody())
+            .andExpect(status().isConflict)
+            .andExpect(jsonPath("$.code").value("ADMIN_STATE_UNCHANGED"))
+        assertEquals(1, auditTotal())
+
+        val summary = json(act(actor.token, target.admin.id!!, "enable", reasonBody("back")).andExpect(status().isOk))
+        assertTrue(summary["enabled"].asBoolean())
+        assertEquals(1, auditCount("ADMIN_ENABLED"))
+        assertEquals("back", auditRow("ADMIN_ENABLED")["reason"])
+        val login = json(login("b@example.com", AdminTestSupport.DEFAULT_PASSWORD).andExpect(status().isOk))
+        assertEquals("TOTP_REQUIRED", login["status"].asText())
+
+        act(actor.token, target.admin.id!!, "enable", reasonBody())
+            .andExpect(status().isConflict)
+            .andExpect(jsonPath("$.code").value("ADMIN_STATE_UNCHANGED"))
+        assertEquals(2, auditTotal())
+    }
+
+    @Test
+    fun `resetting the totp clears the factor and sessions and sends the next login to enrollment`() {
+        val actor = support.authenticated("a@example.com")
+        val target = support.authenticated("b@example.com")
+        jdbcTemplate.update("UPDATE admins SET totp_last_used_step = 123 WHERE id = ?", target.admin.id)
+
+        val summary = json(act(actor.token, target.admin.id!!, "reset-totp", reasonBody("lost phone")).andExpect(status().isOk))
+
+        assertFalse(summary["totpEnrolled"].asBoolean())
+        val row = adminRow("b@example.com")
+        assertNull(row["totp_secret_enc"])
+        assertNull(row["totp_confirmed_at"])
+        assertNull(row["totp_last_used_step"])
+        assertEquals(listOf("TOTP_RESET"), revokedReasons(target.admin.id!!))
+        assertEquals(401, listStatus(target.token))
+        assertEquals(1, auditCount("ADMIN_TOTP_RESET"))
+        assertEquals("lost phone", auditRow("ADMIN_TOTP_RESET")["reason"])
+        val login = json(login("b@example.com", AdminTestSupport.DEFAULT_PASSWORD).andExpect(status().isOk))
+        assertEquals("TOTP_ENROLLMENT_REQUIRED", login["status"].asText())
+    }
+
+    @Test
+    fun `resetting the password forces a change, revokes sessions and never stores the temporary password`() {
+        val actor = support.authenticated("a@example.com")
+        val target = support.authenticated("b@example.com")
+        val oldHash = adminRow("b@example.com")["password_hash"] as String
+
+        val shortAttempt = act(
+            actor.token, target.admin.id!!, "reset-password",
+            body("temporaryPassword" to "elevenchars", "reason" to "x")
+        ).andExpect(status().isBadRequest)
+        assertFalse(shortAttempt.andReturn().response.contentAsString.contains("elevenchars"))
+        assertEquals(oldHash, adminRow("b@example.com")["password_hash"])
+        assertEquals(0, auditTotal())
+        assertEquals(200, listStatus(target.token))
+
+        val summary = json(
+            act(
+                actor.token, target.admin.id!!, "reset-password",
+                body("temporaryPassword" to RESET_PASSWORD, "reason" to "forgot password")
+            ).andExpect(status().isOk)
+        )
+
+        assertTrue(summary["mustChangePassword"].asBoolean())
+        val row = adminRow("b@example.com")
+        val newHash = row["password_hash"] as String
+        assertTrue(newHash != oldHash)
+        assertTrue(passwordService.matches(RESET_PASSWORD, newHash))
+        assertEquals(true, row["must_change_password"])
+        assertEquals(listOf("PASSWORD_RESET"), revokedReasons(target.admin.id!!))
+        assertEquals(401, listStatus(target.token))
+        assertEquals(1, auditCount("ADMIN_PASSWORD_RESET"))
+        assertEquals("forgot password", auditRow("ADMIN_PASSWORD_RESET")["reason"])
+        assertFalse(allAuditText().contains(RESET_PASSWORD))
+        assertEquals(401, login("b@example.com", AdminTestSupport.DEFAULT_PASSWORD).andReturn().response.status)
+        val login = json(login("b@example.com", RESET_PASSWORD).andExpect(status().isOk))
+        assertEquals("PASSWORD_CHANGE_REQUIRED", login["status"].asText())
+    }
+
+    @Test
+    fun `unlocking clears the lock at once so the correct password works, and unlocking an unlocked admin is idempotent`() {
+        val actor = support.authenticated("a@example.com")
+        val target = support.authenticated("b@example.com")
+        val bystander = support.createAdmin(email = "c@example.com")
+        repeat(5) { assertEquals(401, login("b@example.com", "Wrong-Password-123").andReturn().response.status) }
+        assertEquals(5, adminRow("b@example.com")["failed_attempts"])
+        assertNotNull(adminRow("b@example.com")["locked_until"])
+        assertEquals(401, login("b@example.com", AdminTestSupport.DEFAULT_PASSWORD).andReturn().response.status)
+        val locked = json(
+            mockMvc.perform(get("/api/admin/admins").header("Authorization", support.bearer(actor.token)))
+                .andExpect(status().isOk)
+        ).first { it["email"].asText() == "b@example.com" }
+        assertTrue(locked["locked"].asBoolean())
+        assertFalse(locked["lockedUntil"].isNull)
+
+        val summary = json(act(actor.token, target.admin.id!!, "unlock", reasonBody("verified by phone")).andExpect(status().isOk))
+
+        assertFalse(summary["locked"].asBoolean())
+        val row = adminRow("b@example.com")
+        assertEquals(0, row["failed_attempts"])
+        assertNull(row["locked_until"])
+        assertNull(row["failure_window_started_at"])
+        assertEquals(1, auditCount("ADMIN_UNLOCKED"))
+        assertEquals("verified by phone", auditRow("ADMIN_UNLOCKED")["reason"])
+        val login = json(login("b@example.com", AdminTestSupport.DEFAULT_PASSWORD).andExpect(status().isOk))
+        assertEquals("TOTP_REQUIRED", login["status"].asText())
+
+        act(actor.token, bystander.id!!, "unlock", reasonBody("precaution")).andExpect(status().isOk)
+        assertEquals(2, auditCount("ADMIN_UNLOCKED"))
+    }
+
+    @Test
+    fun `acting on your own account is refused with no change and no audit row`() {
+        val actor = support.authenticated("a@example.com")
+        support.authenticated("b@example.com")
+        jdbcTemplate.update("UPDATE admins SET failed_attempts = 3 WHERE id = ?", actor.admin.id)
+        val before = adminsSnapshot()
+        val sessionsBefore = count("admin_sessions WHERE revoked_at IS NULL")
+
+        val bodies = mapOf(
+            "disable" to reasonBody(),
+            "enable" to reasonBody(),
+            "reset-totp" to reasonBody(),
+            "reset-password" to body("temporaryPassword" to RESET_PASSWORD, "reason" to "self"),
+            "unlock" to reasonBody()
+        )
+        for ((action, requestBody) in bodies) {
+            act(actor.token, actor.admin.id!!, action, requestBody)
+                .andExpect(status().isConflict)
+                .andExpect(jsonPath("$.code").value("SELF_ACTION_NOT_ALLOWED"))
+        }
+
+        assertEquals(before, adminsSnapshot())
+        assertEquals(sessionsBefore, count("admin_sessions WHERE revoked_at IS NULL"))
+        assertEquals(0, auditTotal())
+        assertEquals(200, listStatus(actor.token))
+    }
+
+    @Test
+    fun `a missing, blank or over-long reason is a 400 on every mutation with no change and no audit row`() {
+        val actor = support.authenticated("a@example.com")
+        val target = support.authenticated("b@example.com")
+        val before = adminsSnapshot()
+        val tooLong = "r".repeat(1001)
+
+        fun variants(action: String): List<String> {
+            val extra = if (action == "reset-password") arrayOf("temporaryPassword" to RESET_PASSWORD) else emptyArray()
+            return listOf(
+                body(*extra),
+                body(*extra, "reason" to ""),
+                body(*extra, "reason" to "   "),
+                body(*extra, "reason" to tooLong)
+            )
+        }
+        for (action in listOf("disable", "enable", "reset-totp", "reset-password", "unlock")) {
+            for (requestBody in variants(action)) {
+                act(actor.token, target.admin.id!!, action, requestBody).andExpect(status().isBadRequest)
+            }
+        }
+        // creation obeys the same reason rules
+        for (reason in listOf(null, "", "  ", tooLong)) {
+            createAdmin(
+                actor.token,
+                body("email" to "x@example.com", "temporaryPassword" to TEMP_PASSWORD, "reason" to reason)
+            ).andExpect(status().isBadRequest)
+        }
+
+        assertEquals(before, adminsSnapshot())
+        assertEquals(0, count("admin_sessions WHERE revoked_at IS NOT NULL"))
+        assertEquals(0, auditTotal())
+
+        act(actor.token, target.admin.id!!, "unlock", reasonBody("r".repeat(1000))).andExpect(status().isOk)
+        assertEquals(1000, (auditRow("ADMIN_UNLOCKED")["reason"] as String).length)
+    }
+
+    @Test
+    fun `an unknown target is 404, a malformed id is 400 and every mutation needs a bearer`() {
+        val actor = support.authenticated("a@example.com")
+        val target = support.authenticated("b@example.com")
+        val unknown = UUID.randomUUID()
+        val before = adminsSnapshot()
+        val actions = listOf("disable", "enable", "reset-totp", "reset-password", "unlock")
+        fun bodyFor(action: String) =
+            if (action == "reset-password") body("temporaryPassword" to RESET_PASSWORD, "reason" to "r") else reasonBody()
+
+        for (action in actions) {
+            act(actor.token, unknown, action, bodyFor(action)).andExpect(status().isNotFound)
+            act(actor.token, "not-a-uuid", action, bodyFor(action)).andExpect(status().isBadRequest)
+            act(null, target.admin.id!!, action, bodyFor(action)).andExpect(status().isUnauthorized)
+        }
+
+        assertEquals(before, adminsSnapshot())
+        assertEquals(0, count("admin_sessions WHERE revoked_at IS NOT NULL"))
+        assertEquals(0, auditTotal())
+    }
+
     private companion object {
         const val TEMP_PASSWORD = "Temp-Pass-Phrase-12"
+        const val RESET_PASSWORD = "Another-Temp-Pass-9"
     }
 }

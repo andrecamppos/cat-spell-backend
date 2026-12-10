@@ -10,10 +10,12 @@ import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
+import java.util.UUID
 
 /**
  * Minimal admin account-management API (D-04). The access boundary is the admin JWT filter chain: a caller without a
@@ -44,4 +46,60 @@ class AdminAccountController(
         }
         return ResponseEntity.status(HttpStatus.CREATED).body(summary)
     }
+
+    @PostMapping("/{id}/disable")
+    fun disable(
+        @PathVariable id: UUID,
+        @Valid @RequestBody body: AdminActionRequest,
+        @AuthenticationPrincipal principal: AdminPrincipal,
+        request: HttpServletRequest
+    ): ResponseEntity<AdminSummary> =
+        ResponseEntity.ok(accountService.disable(principal, id, reasonOf(body.reason), metaResolver.from(request)))
+
+    @PostMapping("/{id}/enable")
+    fun enable(
+        @PathVariable id: UUID,
+        @Valid @RequestBody body: AdminActionRequest,
+        @AuthenticationPrincipal principal: AdminPrincipal,
+        request: HttpServletRequest
+    ): ResponseEntity<AdminSummary> =
+        ResponseEntity.ok(accountService.enable(principal, id, reasonOf(body.reason), metaResolver.from(request)))
+
+    @PostMapping("/{id}/reset-totp")
+    fun resetTotp(
+        @PathVariable id: UUID,
+        @Valid @RequestBody body: AdminActionRequest,
+        @AuthenticationPrincipal principal: AdminPrincipal,
+        request: HttpServletRequest
+    ): ResponseEntity<AdminSummary> =
+        ResponseEntity.ok(accountService.resetTotp(principal, id, reasonOf(body.reason), metaResolver.from(request)))
+
+    @PostMapping("/{id}/reset-password")
+    fun resetPassword(
+        @PathVariable id: UUID,
+        @Valid @RequestBody body: ResetAdminPasswordRequest,
+        @AuthenticationPrincipal principal: AdminPrincipal,
+        request: HttpServletRequest
+    ): ResponseEntity<AdminSummary> =
+        ResponseEntity.ok(
+            accountService.resetPassword(
+                principal,
+                id,
+                requireNotNull(body.temporaryPassword),
+                reasonOf(body.reason),
+                metaResolver.from(request)
+            )
+        )
+
+    @PostMapping("/{id}/unlock")
+    fun unlock(
+        @PathVariable id: UUID,
+        @Valid @RequestBody body: AdminActionRequest,
+        @AuthenticationPrincipal principal: AdminPrincipal,
+        request: HttpServletRequest
+    ): ResponseEntity<AdminSummary> =
+        ResponseEntity.ok(accountService.unlock(principal, id, reasonOf(body.reason), metaResolver.from(request)))
+
+    /** Bean validation already rejected a missing or blank reason; trimming keeps stored evidence free of padding. */
+    private fun reasonOf(reason: String?): String = requireNotNull(reason).trim()
 }
