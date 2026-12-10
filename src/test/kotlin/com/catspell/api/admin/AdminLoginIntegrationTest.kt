@@ -414,6 +414,125 @@ class AdminLoginIntegrationTest : BaseIntegrationTest() {
         assertNull(adminRow()["locked_until"])
     }
 
+    // ---- Task 3: challenge misuse and request validation ----
+
+    @Test
+    fun `a challenge 299 seconds old is accepted and one exactly 300 seconds old is refused with no audit row`() {
+        val secret = totpService.generateSecret()
+        support.createAdmin(totpSecret = secret)
+
+        val accepted = challengeFor()
+        support.clock.advance(Duration.ofSeconds(299))
+        postTotp(accepted, support.totpCode(secret)).andExpect(status().isOk)
+
+        support.resetClock()
+        jdbcTemplate.update("UPDATE admins SET totp_last_used_step = NULL")
+        val expired = challengeFor()
+        support.clock.advance(Duration.ofSeconds(300))
+        postTotp(expired, support.totpCode(secret)).andExpect(status().isUnauthorized)
+
+        assertEquals(1, count("admin_sessions"))
+        assertEquals(0, auditCount("ADMIN_TOTP_FAILED"))
+    }
+
+    @Test
+    fun `a password change challenge cannot be used for the second step`() {
+        val secret = totpService.generateSecret()
+        val admin = support.createAdmin(totpSecret = secret)
+        val forged = jwtService.issueChallenge(requireNotNull(admin.id), AdminChallengePurpose.PASSWORD_CHANGE)
+
+        postTotp(forged, support.totpCode(secret)).andExpect(status().isUnauthorized)
+
+        assertEquals(0, count("admin_sessions"))
+        assertEquals(0, auditCount("ADMIN_TOTP_FAILED"))
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT failed_attempts FROM admins", Int::class.java))
+    }
+
+    @Test
+    fun `a challenge for an admin disabled after issue is refused without touching the counters`() {
+        val secret = totpService.generateSecret()
+        support.createAdmin(totpSecret = secret)
+        val challenge = challengeFor()
+        jdbcTemplate.update("UPDATE admins SET enabled = false")
+
+        postTotp(challenge, support.totpCode(secret)).andExpect(status().isUnauthorized)
+
+        assertEquals(0, count("admin_sessions"))
+        assertEquals("account_disabled", latestAudit("ADMIN_TOTP_FAILED")["details"])
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT failed_attempts FROM admins", Int::class.java))
+    }
+
+    @Test
+    fun `a challenge issued before the totp was reset is refused as a state change`() {
+        val secret = totpService.generateSecret()
+        support.createAdmin(totpSecret = secret)
+        val challenge = challengeFor()
+        jdbcTemplate.update("UPDATE admins SET totp_secret_enc = NULL, totp_confirmed_at = NULL, totp_last_used_step = NULL")
+
+        postTotp(challenge, support.totpCode(secret)).andExpect(status().isUnauthorized)
+
+        assertEquals(0, count("admin_sessions"))
+        assertEquals("state_changed", latestAudit("ADMIN_TOTP_FAILED")["details"])
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT failed_attempts FROM admins", Int::class.java))
+    }
+
+    @Test
+    fun `an enrollment challenge is refused once the totp is confirmed`() {
+        val secret = totpService.generateSecret()
+        val admin = support.createAdmin(totpSecret = secret)
+        val forged = jwtService.issueChallenge(requireNotNull(admin.id), AdminChallengePurpose.TOTP_ENROLL)
+
+        postTotp(forged, support.totpCode(secret)).andExpect(status().isUnauthorized)
+
+        assertEquals(0, count("admin_sessions"))
+        assertEquals("state_changed", latestAudit("ADMIN_TOTP_FAILED")["details"])
+    }
+
+    @Test
+    fun `a challenge for an admin who must change the password is refused`() {
+        val secret = totpService.generateSecret()
+        val admin = support.createAdmin(mustChangePassword = true, totpSecret = secret)
+        val forged = jwtService.issueChallenge(requireNotNull(admin.id), AdminChallengePurpose.TOTP)
+
+        postTotp(forged, support.totpCode(secret)).andExpect(status().isUnauthorized)
+
+        assertEquals(0, count("admin_sessions"))
+        assertEquals("password_change_pending", latestAudit("ADMIN_TOTP_FAILED")["details"])
+    }
+
+    @Test
+    fun `a random string and an access token used as the challenge are refused with no audit row`() {
+        val seed = support.authenticated()
+        val code = support.totpCode(seed.totpSecret)
+
+        postTotp("not-a-token", code).andExpect(status().isUnauthorized)
+        postTotp(seed.token, code).andExpect(status().isUnauthorized)
+
+        assertEquals(0, count("admin_audit_log"))
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT failed_attempts FROM admins", Int::class.java))
+    }
+
+    @Test
+    fun `malformed codes and a missing challenge are a side effect free 400`() {
+        val secret = totpService.generateSecret()
+        support.createAdmin(totpSecret = secret)
+        val challenge = challengeFor()
+
+        listOf("12345", "1234567", " 123456", "12345a", "١٢٣٤٥٦", "")
+            .forEach { postTotp(challenge, it).andExpect(status().isBadRequest) }
+        mockMvc.perform(
+            post("/api/admin/auth/totp").contentType(MediaType.APPLICATION_JSON).content("""{"code":"123456"}""")
+        ).andExpect(status().isBadRequest)
+        mockMvc.perform(
+            post("/api/admin/auth/totp").contentType(MediaType.APPLICATION_JSON)
+                .content("""{"challengeToken":"${challenge}"}""")
+        ).andExpect(status().isBadRequest)
+
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT failed_attempts FROM admins", Int::class.java))
+        assertEquals(0, count("admin_audit_log"))
+        assertEquals(0, count("admin_sessions"))
+    }
+
     // ---- Task 3: enumeration safety, failure evidence and input edges ----
 
     private fun rawLogin(content: String): ResultActions =
