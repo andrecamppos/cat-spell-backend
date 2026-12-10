@@ -5,16 +5,16 @@ milestone_name: Admin Moderation
 current_phase: 19
 current_phase_name: Admin Identity & Audit
 status: executing
-stopped_at: Completed 19-10-PLAN.md
-last_updated: "2026-12-10T22:16:33.317Z"
+stopped_at: Completed 19-11-PLAN.md
+last_updated: "2026-12-10T22:36:37.108Z"
 last_activity: 2026-12-10
 last_activity_desc: Phase 19 execution started
-state_head: 3f8cc3caab88914dc8b2f539a028e3018ed31e96
+state_head: 16836e0a72b32fd7a4fa93c036387f65b4ca7fc3
 progress:
   total_phases: 5
   completed_phases: 0
   total_plans: 16
-  completed_plans: 10
+  completed_plans: 11
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 ## Current Position
 
 Phase: 19 (Admin Identity & Audit) — EXECUTING
-Plan: 11 of 16
+Plan: 12 of 16
 Status: Ready to execute
 Last activity: 2026-12-10 — Phase 19 execution started
 
@@ -61,6 +61,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 19 P09 | 19 min | 3 tasks | 9 files |
 | Phase 19 P13 | 13 min | 3 tasks | 4 files |
 | Phase 19 P10 | 55 min | 3 tasks | 7 files |
+| Phase 19 P11 | 35 min | 3 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -88,6 +89,8 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 19]: [19-13] Audit list: keyset on identity id desc with v1:<id> canonical cursor; from/to parsed from raw strings (empty is 400); date bounds rounded up to the microsecond; any live admin may read, reads not audited
 - [Phase 19]: 19-10: TOTP challenge state is re-derived from the admin row; state mismatches (disabled, locked, must-change, enrolled vs enrolling) are audited as ADMIN_TOTP_FAILED without touching counters, wrong or replayed codes share the password counter
 - [Phase 19]: 19-10: unparseable, expired or wrong-purpose challenges and unknown admin ids write no audit row because no account can be named
+- [Phase 19]: 19-11: Blank challengeToken selects self-service mode (needs access-token principal); non-blank selects forced mode. Anonymous, unparseable and wrong-purpose challenges write no audit row; disabled, locked and cleared-flag accounts write a FAILURE row without touching counters
+- [Phase 19]: 19-11: Refresh rejection after a password change relies on session revoked_at (rows are not deleted); plan 19-14 refresh must refuse tokens of revoked sessions
 
 ### Pending Todos
 
@@ -119,8 +122,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-10T22:16:33.253Z
-Stopped at: Completed 19-10-PLAN.md
+Last session: 2026-12-10T22:36:37.030Z
+Stopped at: Completed 19-11-PLAN.md
 Resume file: None
 
 ---
