@@ -5,16 +5,16 @@ milestone_name: Admin Moderation
 current_phase: 19
 current_phase_name: Admin Identity & Audit
 status: executing
-stopped_at: Completed 19-03-PLAN.md
-last_updated: "2026-12-10T16:09:51.632Z"
+stopped_at: Completed 19-04-PLAN.md
+last_updated: "2026-12-10T16:45:50.651Z"
 last_activity: 2026-12-10
 last_activity_desc: Phase 19 execution started
-state_head: a71440416857f8af412d211252ee6f3499dd2b89
+state_head: 3d992f9f6122dd7914d5dff1e24b306d17d9a074
 progress:
   total_phases: 5
   completed_phases: 0
   total_plans: 16
-  completed_plans: 3
+  completed_plans: 4
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 ## Current Position
 
 Phase: 19 (Admin Identity & Audit) — EXECUTING
-Plan: 4 of 16
+Plan: 5 of 16
 Status: Ready to execute
 Last activity: 2026-12-10 — Phase 19 execution started
 
@@ -54,6 +54,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 19 P01 | 12 min | 3 tasks | 14 files |
 | Phase 19 P02 | 12 min | 3 tasks | 7 files |
 | Phase 19 P03 | 10 min | 3 tasks | 7 files |
+| Phase 19 P04 | 25 min | 3 tasks | 14 files |
 
 ## Accumulated Context
 
@@ -71,6 +72,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 19]: [19-01] AdminAuditLogRepository extends the bare Repository marker (save/findById/count only); GENERATED ALWAYS AS IDENTITY audit id and dollar-quoted trigger body both validated under Flyway; row-lock and @Modifying admin repository methods require a caller-provided read-write transaction
 - [Phase 19]: [19-02] TOTP hand-rolled on javax.crypto.Mac; TOTP secret at rest via AesBytesEncryptor GCM (no AesGcmBytesEncryptor, no AAD residual accepted); AdminPasswordService keeps a private BCryptPasswordEncoder(12), not a PasswordEncoder bean
 - [Phase 19]: [19-03] Admin throttle is two per-IP families (ADMIN_AUTH for /api/admin/auth/* via admin-capacity, ADMIN_API for the rest via admin-api-capacity default 120); OPTIONS on /api/admin exempt; bare /api/admin/auth belongs to API family; ClientIpResolver bean shared with audit metadata
+- [Phase 19]: [19-04] AdminJwtService: separate HS512 key (app.admin.jwt-secret, must differ from jwt.secret), issuer catspell-admin, audiences catspell-admin-api/-challenge; strict now<exp enforced by the service; exp = min(iat+15m, session expiry) truncated down; startup fails with fixed value-free messages
 
 ### Pending Todos
 
@@ -102,8 +104,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-10T16:09:51.566Z
-Stopped at: Completed 19-03-PLAN.md
+Last session: 2026-12-10T16:45:50.565Z
+Stopped at: Completed 19-04-PLAN.md
 Resume file: None
 
 ---
