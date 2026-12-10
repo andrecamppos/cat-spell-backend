@@ -68,7 +68,33 @@
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| (filled by roadmapper) | | Pending |
+| ADM-01 | Phase 19 | Pending |
+| ADM-08 | Phase 19 | Pending |
+| ADM-09 | Phase 19 | Pending |
+| ADM-10 | Phase 19 | Pending |
+| ADM-11 | Phase 19 | Pending |
+| ADM-12 | Phase 19 | Pending |
+| ADM-13 | Phase 19 | Pending |
+| SANC-02 | Phase 20 | Pending |
+| SANC-03 | Phase 20 | Pending |
+| SANC-04 | Phase 20 | Pending |
+| SANC-05 | Phase 20 | Pending |
+| SANC-06 | Phase 20 | Pending |
+| SANC-01 | Phase 21 | Pending |
+| SANC-07 | Phase 21 | Pending |
+| ADM-04 | Phase 21 | Pending |
+| PHOTO-04 | Phase 21 | Pending |
+| ADM-06 | Phase 21 | Pending |
+| NOTE-02 | Phase 21 | Pending |
+| ADM-03 | Phase 22 | Pending |
+| RPT-02 | Phase 22 | Pending |
+| RPT-03 | Phase 22 | Pending |
+| ADM-07 | Phase 22 | Pending |
+| ADM-02 | Phase 23 | Pending |
+| PHOTO-02 | Phase 23 | Pending |
+
+**Coverage:** 24/24 v2.3 requirements mapped, 0 unmapped, 0 duplicated.
 
 ---
 *Requirements defined: 2026-12-10*
+*Traceability updated: 2026-12-10 after roadmap creation (Phases 19-23)*
