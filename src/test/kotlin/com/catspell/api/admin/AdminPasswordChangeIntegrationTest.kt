@@ -3,6 +3,8 @@ package com.catspell.api.admin
 import com.catspell.api.BaseIntegrationTest
 import com.catspell.api.admin.auth.AdminPasswordService
 import com.catspell.api.admin.auth.TotpService
+import com.catspell.api.admin.security.AdminChallengePurpose
+import com.catspell.api.admin.security.AdminJwtService
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
@@ -27,6 +29,9 @@ import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 import java.sql.Timestamp
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * D-07 / D-12 / D-13 / ADM-09 / ADM-10 / ADM-12: `POST /api/admin/auth/change-password`. The forced mode exchanges a
@@ -42,6 +47,7 @@ class AdminPasswordChangeIntegrationTest : BaseIntegrationTest() {
     @Autowired lateinit var objectMapper: ObjectMapper
     @Autowired lateinit var totpService: TotpService
     @Autowired lateinit var passwordService: AdminPasswordService
+    @Autowired lateinit var jwtService: AdminJwtService
 
     @BeforeEach
     fun setUp() {
@@ -340,6 +346,181 @@ class AdminPasswordChangeIntegrationTest : BaseIntegrationTest() {
         assertEquals(locked.admin.id.toString(), row["actor_admin_id"].toString())
         assertTrue(passwordService.matches(AdminTestSupport.DEFAULT_PASSWORD, hashOf("locked@example.com")))
         assertEquals(0, failedAttempts("locked@example.com"))
+    }
+
+    // ---- Task 3: challenge misuse, concurrency, failure evidence ----
+
+    private fun failureDetails(): List<String?> =
+        jdbcTemplate.queryForList(
+            "SELECT details FROM admin_audit_log WHERE action = 'ADMIN_PASSWORD_CHANGED' AND outcome = 'FAILURE' ORDER BY id",
+            String::class.java
+        )
+
+    @Test
+    fun `challenges of the wrong kind are refused with the identical generic body`() {
+        val admin = support.createAdmin(password = TEMP_PASSWORD, mustChangePassword = true)
+        val id = requireNotNull(admin.id)
+        val seed = support.authenticated("other@example.com")
+        val tokens = listOf(
+            jwtService.issueChallenge(id, AdminChallengePurpose.TOTP),
+            jwtService.issueChallenge(id, AdminChallengePurpose.TOTP_ENROLL),
+            seed.token,
+            "definitely-not-a-token",
+            jwtService.issueChallenge(java.util.UUID.randomUUID(), AdminChallengePurpose.PASSWORD_CHANGE)
+        )
+        val bodies = tokens.map {
+            change(it, TEMP_PASSWORD, NEW_PASSWORD).andExpect(status().isUnauthorized).andReturn().response.contentAsString
+        }.toMutableList()
+        bodies += change("", TEMP_PASSWORD, NEW_PASSWORD).andExpect(status().isUnauthorized).andReturn().response.contentAsString
+
+        assertEquals(1, bodies.toSet().size)
+        assertEquals(0, count("admin_audit_log"))
+        assertTrue(passwordService.matches(TEMP_PASSWORD, hashOf(EMAIL)))
+        assertEquals(0, failedAttempts(EMAIL))
+    }
+
+    @Test
+    fun `a valid challenge for a disabled admin is refused and audited as account_disabled`() {
+        val admin = support.createAdmin(password = TEMP_PASSWORD, mustChangePassword = true)
+        val challenge = forcedChallenge()
+        jdbcTemplate.update("UPDATE admins SET enabled = false")
+
+        change(challenge, TEMP_PASSWORD, NEW_PASSWORD).andExpect(status().isUnauthorized)
+
+        assertEquals(listOf<String?>("account_disabled"), failureDetails())
+        assertEquals(admin.id.toString(), jdbcTemplate.queryForObject("SELECT actor_admin_id::text FROM admin_audit_log", String::class.java))
+        assertTrue(passwordService.matches(TEMP_PASSWORD, hashOf(EMAIL)))
+        assertEquals(0, failedAttempts(EMAIL))
+    }
+
+    @Test
+    fun `a challenge aged 299 seconds is accepted`() {
+        support.createAdmin(password = TEMP_PASSWORD, mustChangePassword = true)
+        val challenge = forcedChallenge()
+        support.clock.advance(Duration.ofSeconds(299))
+
+        change(challenge, TEMP_PASSWORD, NEW_PASSWORD).andExpect(status().isOk)
+    }
+
+    @Test
+    fun `a challenge aged exactly 300 seconds is refused`() {
+        support.createAdmin(password = TEMP_PASSWORD, mustChangePassword = true)
+        val challenge = forcedChallenge()
+        support.clock.advance(Duration.ofSeconds(300))
+
+        change(challenge, TEMP_PASSWORD, NEW_PASSWORD).andExpect(status().isUnauthorized)
+
+        assertTrue(passwordService.matches(TEMP_PASSWORD, hashOf(EMAIL)))
+        assertEquals(0, count("admin_audit_log"))
+    }
+
+    @Test
+    fun `a challenge used twice succeeds once and is then refused as state_changed`() {
+        support.createAdmin(password = TEMP_PASSWORD, mustChangePassword = true)
+        val challenge = forcedChallenge()
+
+        change(challenge, TEMP_PASSWORD, NEW_PASSWORD).andExpect(status().isOk)
+        change(challenge, NEW_PASSWORD, "Another-Passw0rd-2").andExpect(status().isUnauthorized)
+
+        assertEquals(listOf<String?>("state_changed"), failureDetails())
+        assertEquals(1, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM admin_audit_log WHERE outcome = 'SUCCESS'", Int::class.java))
+        assertTrue(passwordService.matches(NEW_PASSWORD, hashOf(EMAIL)))
+        assertEquals(0, failedAttempts(EMAIL))
+    }
+
+    private fun <T> inParallel(vararg calls: () -> T): List<T> {
+        val pool = Executors.newFixedThreadPool(calls.size)
+        try {
+            val ready = CountDownLatch(calls.size)
+            val go = CountDownLatch(1)
+            val futures = calls.map { call ->
+                pool.submit<T> {
+                    ready.countDown()
+                    go.await()
+                    call()
+                }
+            }
+            ready.await()
+            go.countDown()
+            return futures.map { it.get(60, TimeUnit.SECONDS) }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `two parallel forced submissions with one challenge produce exactly one success`() {
+        support.createAdmin(password = TEMP_PASSWORD, mustChangePassword = true)
+        val challenge = forcedChallenge()
+        val passwords = listOf("Winner-Candidate-One-1", "Winner-Candidate-Two-2")
+
+        val statuses = inParallel(
+            { change(challenge, TEMP_PASSWORD, passwords[0]).andReturn().response.status },
+            { change(challenge, TEMP_PASSWORD, passwords[1]).andReturn().response.status }
+        )
+
+        assertEquals(listOf(200, 401), statuses.sorted())
+        assertEquals(1, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM admin_audit_log WHERE outcome = 'SUCCESS'", Int::class.java))
+        val winner = passwords[statuses.indexOf(200)]
+        assertTrue(passwordService.matches(winner, hashOf(EMAIL)))
+        assertEquals(0, failedAttempts(EMAIL))
+        assertEquals(0, count("admin_sessions"))
+    }
+
+    @Test
+    fun `two parallel self-service changes with one current password produce one 204 and one counted failure`() {
+        val seed = support.authenticated()
+        val passwords = listOf("Winner-Candidate-One-1", "Winner-Candidate-Two-2")
+
+        val statuses = inParallel(
+            { change(null, AdminTestSupport.DEFAULT_PASSWORD, passwords[0], seed.token).andReturn().response.status },
+            { change(null, AdminTestSupport.DEFAULT_PASSWORD, passwords[1], seed.token).andReturn().response.status }
+        )
+
+        assertEquals(listOf(204, 401), statuses.sorted())
+        assertEquals(1, failedAttempts(EMAIL))
+        assertTrue(passwordService.matches(passwords[statuses.indexOf(204)], hashOf(EMAIL)))
+        assertEquals(1, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM admin_audit_log WHERE outcome = 'SUCCESS'", Int::class.java))
+    }
+
+    @Test
+    fun `anonymous and malformed requests are 401 or 400, never 500, and leave no evidence`() {
+        support.createAdmin(password = TEMP_PASSWORD, mustChangePassword = true)
+
+        change(null, TEMP_PASSWORD, NEW_PASSWORD).andExpect(status().isUnauthorized)
+        val challenge = forcedChallenge()
+        change(challenge, " ", NEW_PASSWORD).andExpect(status().isBadRequest)
+        change(challenge, TEMP_PASSWORD, null).andExpect(status().isBadRequest)
+        change(challenge, null, NEW_PASSWORD).andExpect(status().isBadRequest)
+        change(challenge, TEMP_PASSWORD, "a".repeat(1025)).andExpect(status().isBadRequest)
+        change(challenge, "a".repeat(1025), NEW_PASSWORD).andExpect(status().isBadRequest)
+        mockMvc.perform(
+            post("/api/admin/auth/change-password").contentType(MediaType.APPLICATION_JSON).content("{not json")
+        ).andExpect(status().isBadRequest)
+
+        assertEquals(0, count("admin_audit_log"))
+        assertEquals(0, failedAttempts(EMAIL))
+        assertTrue(passwordService.matches(TEMP_PASSWORD, hashOf(EMAIL)))
+    }
+
+    @Test
+    fun `no response body and no audit column contains a submitted password or the challenge`() {
+        support.createAdmin(password = TEMP_PASSWORD, mustChangePassword = true)
+        val challenge = forcedChallenge()
+        val wrong = "Wrong-Current-Passw0rd"
+        val bodies = mutableListOf<String>()
+        bodies += change(challenge, wrong, NEW_PASSWORD).andExpect(status().isUnauthorized).andReturn().response.contentAsString
+        bodies += change(challenge, TEMP_PASSWORD, "short").andExpect(status().isBadRequest).andReturn().response.contentAsString
+        bodies += change(challenge, TEMP_PASSWORD, TEMP_PASSWORD).andExpect(status().isBadRequest).andReturn().response.contentAsString
+        bodies += change(challenge, TEMP_PASSWORD, NEW_PASSWORD).andExpect(status().isOk).andReturn().response.contentAsString
+        bodies += change(challenge, NEW_PASSWORD, "Yet-Another-Passw0rd").andExpect(status().isUnauthorized).andReturn().response.contentAsString
+
+        val audit = allAuditText()
+        assertTrue(audit.isNotBlank())
+        listOf(TEMP_PASSWORD, NEW_PASSWORD, wrong, "Yet-Another-Passw0rd", challenge).forEach { secret ->
+            assertFalse(audit.contains(secret), "audit must not contain a submitted secret")
+            bodies.forEach { assertFalse(it.contains(secret), "a response must not echo a submitted secret") }
+        }
     }
 
     companion object {
