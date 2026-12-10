@@ -91,7 +91,25 @@ _Full phase details: `.planning/milestones/v2.2-ROADMAP.md`_
   3. An admin session is a 15-minute access token plus a rotating refresh token capped at 8 hours absolute; disabling an admin makes their very next request fail.
   4. The invite-issuance and waitlist operator endpoints work at their existing URLs with an admin JWT, and the old `X-Admin-Token` header no longer grants access anywhere.
   5. Every admin login (success or failure) and every admin mutation writes an append-only audit row in the same transaction, and actions that moderate users or content are rejected without a reason; an admin can list and filter the audit log, and audit rows cannot be updated or deleted.
-**Plans**: TBD
+**Plans**: 16 plans
+
+Plans:
+- [ ] 19-01-PLAN.md — V26 migration, append-only audit table with triggers, entities, atomic claim queries, audit writer
+- [ ] 19-02-PLAN.md — TOTP (RFC 6238), AES-GCM secret cipher and password primitives
+- [ ] 19-03-PLAN.md — Admin rate-limit families and shared client-IP resolver
+- [ ] 19-04-PLAN.md — Admin JWT foundation, configuration block and shared test support
+- [ ] 19-05-PLAN.md — Order-1 admin security chain, live-session filter and deny-by-default CORS
+- [ ] 19-06-PLAN.md — Invite and waitlist operator endpoints on admin JWT with mandatory reason and audit
+- [ ] 19-07-PLAN.md — Retire the shared operator token and migrate the legacy-header tests
+- [ ] 19-08-PLAN.md — Idempotent first-admin bootstrap and env-triggered TOTP recovery
+- [ ] 19-09-PLAN.md — Password login step with lockout and failure audit
+- [ ] 19-10-PLAN.md — TOTP verification, first-login enrollment and session issuance
+- [ ] 19-11-PLAN.md — Forced and self-service password change
+- [ ] 19-12-PLAN.md — Admin account management API (create, disable, enable, reset, unlock)
+- [ ] 19-13-PLAN.md — Audit log list with filters and keyset pagination
+- [ ] 19-14-PLAN.md — Refresh rotation with reuse detection, 8-hour cap and logout
+- [ ] 19-15-PLAN.md — End-to-end flow, credential-isolation sweep and audit coverage sweep
+- [ ] 19-16-PLAN.md — Configuration and OpenAPI documentation, runbooks and cutover note
 
 ### Phase 20: Sanction Enforcement
 **Goal**: A suspended or banned user is locked out everywhere on the user side (login, existing sessions, live chat, and every path by which another user could see or reach them) before any admin endpoint can create a sanction.
