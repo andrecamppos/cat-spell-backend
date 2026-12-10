@@ -91,6 +91,37 @@ class AdminBootstrapRunner(
     }
 
     private fun recoverTotpIfRequested() {
-        // Implemented with the recovery task; does nothing while the recovery pair is blank.
+        if (normalizedRecoveryEmail.isEmpty() || recoveryRequestId.isEmpty()) return
+
+        val applied = transactionTemplate.execute {
+            val adminId = adminRepository.findByEmail(normalizedRecoveryEmail)?.id
+            if (adminId == null) {
+                log.warn("Admin TOTP recovery requested for an unknown admin; nothing changed")
+                return@execute false
+            }
+
+            val now = clock.instant()
+            // Single conditional UPDATE: applies once per distinct request id. The loaded entity is not re-saved
+            // afterwards because the bulk update changed the row behind the persistence context.
+            if (adminRepository.applyEnvTotpRecovery(adminId, recoveryRequestId, now) != 1) {
+                return@execute false
+            }
+            adminSessionRepository.revokeAllForAdmin(adminId, now, "TOTP_RESET_ENV")
+            auditService.record(
+                AdminAuditAction.ADMIN_TOTP_RESET_ENV,
+                AdminAuditOutcome.SUCCESS,
+                null,
+                AdminRequestMeta.SYSTEM,
+                targetType = "ADMIN",
+                targetId = adminId.toString(),
+                reason = "env recovery",
+                details = "request_id=$recoveryRequestId"
+            )
+            true
+        } == true
+
+        if (applied) {
+            log.info("Admin TOTP recovery applied from environment; the admin must re-enroll at next login")
+        }
     }
 }

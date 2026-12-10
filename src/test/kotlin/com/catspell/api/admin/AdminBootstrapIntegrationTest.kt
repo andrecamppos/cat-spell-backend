@@ -137,4 +137,109 @@ class AdminBootstrapIntegrationTest : BaseIntegrationTest() {
         assertEquals(0, adminCount())
         assertEquals(0, totalAuditCount())
     }
+
+    // ---- env TOTP recovery ----
+
+    private fun totpColumns(id: java.util.UUID): Map<String, Any?> =
+        jdbcTemplate.queryForMap(
+            "SELECT totp_secret_enc, totp_confirmed_at, totp_last_used_step, recovery_request_id, password_hash " +
+                "FROM admins WHERE id = ?",
+            id
+        )
+
+    @Test
+    fun `recovery clears totp, revokes sessions and audits once per request id`() {
+        val secret = ByteArray(20) { 3 }
+        val admin = support.createAdmin(email = "ops@example.com", totpSecret = secret)
+        val id = requireNotNull(admin.id)
+        jdbcTemplate.update("UPDATE admins SET totp_last_used_step = 99 WHERE id = ?", id)
+        val session = support.createSession(admin)
+        val hashBefore = totpColumns(id)["password_hash"]
+        assertNotNull(adminSessionRepository.findLiveAdminEmail(id, requireNotNull(session.id), clock.instant()))
+
+        run(runner(recoveryEmail = " OPS@example.com ", recoveryRequestId = "req-2026-01"))
+
+        val cols = totpColumns(id)
+        assertNull(cols["totp_secret_enc"])
+        assertNull(cols["totp_confirmed_at"])
+        assertNull(cols["totp_last_used_step"])
+        assertEquals("req-2026-01", cols["recovery_request_id"])
+        assertEquals(hashBefore, cols["password_hash"])
+        assertNull(adminSessionRepository.findLiveAdminEmail(id, requireNotNull(session.id), clock.instant()))
+
+        assertEquals(1, totalAuditCount())
+        val row = jdbcTemplate.queryForMap(
+            "SELECT actor_admin_id, target_type, target_id, reason, details, outcome, user_agent " +
+                "FROM admin_audit_log WHERE action = 'ADMIN_TOTP_RESET_ENV'"
+        )
+        assertNull(row["actor_admin_id"])
+        assertEquals("ADMIN", row["target_type"])
+        assertEquals(id.toString(), row["target_id"])
+        assertEquals("env recovery", row["reason"])
+        assertEquals("request_id=req-2026-01", row["details"])
+        assertEquals("SUCCESS", row["outcome"])
+        assertEquals("system", row["user_agent"])
+    }
+
+    @Test
+    fun `the same request id applies once, a new request id applies again`() {
+        val admin = support.createAdmin(email = "ops@example.com", totpSecret = ByteArray(20) { 3 })
+        val id = requireNotNull(admin.id)
+        val recovery = runner(recoveryEmail = "ops@example.com", recoveryRequestId = "req-2026-01")
+
+        run(recovery)
+        run(recovery)
+        assertEquals(1, auditCount("ADMIN_TOTP_RESET_ENV"))
+
+        // The admin re-enrolls; the same request id must not wipe the new enrollment.
+        jdbcTemplate.update(
+            "UPDATE admins SET totp_secret_enc = 'enc', totp_confirmed_at = now(), totp_last_used_step = 5 WHERE id = ?",
+            id
+        )
+        run(recovery)
+        assertEquals("enc", totpColumns(id)["totp_secret_enc"])
+        assertEquals(1, auditCount("ADMIN_TOTP_RESET_ENV"))
+
+        run(runner(recoveryEmail = "ops@example.com", recoveryRequestId = "req-2026-02"))
+        val cols = totpColumns(id)
+        assertNull(cols["totp_secret_enc"])
+        assertEquals("req-2026-02", cols["recovery_request_id"])
+        assertEquals(2, auditCount("ADMIN_TOTP_RESET_ENV"))
+    }
+
+    @Test
+    fun `recovery for an unknown email is silent and never creates an account`() {
+        support.createAdmin(email = "ops@example.com", totpSecret = ByteArray(20) { 3 })
+
+        run(runner(recoveryEmail = "nobody@example.com", recoveryRequestId = "req-2026-01"))
+
+        assertEquals(0, totalAuditCount())
+        assertEquals(1, adminCount())
+        assertFalse(adminRepository.existsByEmail("nobody@example.com"))
+    }
+
+    @Test
+    fun `two simultaneous bootstraps on an empty table create exactly one admin and one audit row`() {
+        repeat(5) {
+            cleanDatabase()
+            val start = java.util.concurrent.CountDownLatch(1)
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+            try {
+                val futures = (1..2).map {
+                    val r = runner(bootstrapEmail = "ops@example.com", bootstrapPassword = password)
+                    pool.submit {
+                        start.await()
+                        run(r)
+                    }
+                }
+                start.countDown()
+                futures.forEach { it.get(60, java.util.concurrent.TimeUnit.SECONDS) }
+            } finally {
+                pool.shutdownNow()
+            }
+
+            assertEquals(1, adminCount())
+            assertEquals(1, auditCount("ADMIN_BOOTSTRAP_CREATED"))
+        }
+    }
 }
