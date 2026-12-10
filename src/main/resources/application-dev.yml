@@ -1,3 +1,5 @@
+# app.admin.* secrets (ADMIN_JWT_SECRET, ADMIN_TOTP_ENCRYPTION_KEY) come from ./.env (see .env.example). No values are
+# set here on purpose: the dev profile started without them fails fast at startup.
 spring:
   # Local dev only: load KEY=value pairs from ./.env (gitignored). Real OS environment
   # variables still take precedence. Not loaded outside the "dev" profile.

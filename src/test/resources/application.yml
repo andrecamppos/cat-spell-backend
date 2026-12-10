@@ -67,6 +67,16 @@ app:
     per-email-refill-hours: 1
     invite-url: catspell://register
     allowed-origins: ""
+  admin:
+    # Throwaway test-only values (never used outside tests): jwt-secret decodes to 64 bytes and differs from jwt.secret,
+    # totp-encryption-key decodes to 32 bytes.
+    jwt-secret: dGVzdC1vbmx5LWFkbWluLWp3dC1zaWduaW5nLXBocmFzZS1leGFjdGx5LXNpeHR5LWZvdXItY2hhcnMtYWJjIQ==
+    totp-encryption-key: dGVzdC1vbmx5LWFkbWluLXRvdHAta2V5LTMyY2hhcnM=
+    allowed-origins: ""
+    bootstrap-email: ""
+    bootstrap-password: ""
+    recovery-totp-email: ""
+    recovery-request-id: ""
 
 rate-limit:
   capacity: 10000

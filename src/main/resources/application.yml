@@ -72,6 +72,14 @@ app:
     invite-url: ${WAITLIST_INVITE_URL:catspell://register}
     invite-send-timeout-ms: ${WAITLIST_INVITE_SEND_TIMEOUT_MS:10000}   # max wait for the convert invite email; must be > 0 (D-10)
     allowed-origins: ${WAITLIST_ALLOWED_ORIGINS:}   # blank = no CORS (server-to-server only)
+  admin:
+    jwt-secret: ${ADMIN_JWT_SECRET:}   # base64 text of >= 64 bytes, different from jwt.secret; NO default, startup fails when unset or weak
+    totp-encryption-key: ${ADMIN_TOTP_ENCRYPTION_KEY:}   # base64 text of exactly 32 bytes (AES-256-GCM key for TOTP secrets at rest); NO default
+    allowed-origins: ${ADMIN_ALLOWED_ORIGINS:}   # operator panel origins for admin CORS; blank = admin CORS denied
+    bootstrap-email: ${ADMIN_BOOTSTRAP_EMAIL:}   # first-admin bootstrap email; blank = bootstrap disabled
+    bootstrap-password: ${ADMIN_BOOTSTRAP_PASSWORD:}   # first-admin temporary password; blank = bootstrap disabled
+    recovery-totp-email: ${ADMIN_RECOVERY_TOTP_EMAIL:}   # admin whose TOTP is reset at startup; blank = recovery disabled
+    recovery-request-id: ${ADMIN_RECOVERY_REQUEST_ID:}   # one-shot id so a TOTP reset applies at most once; blank = recovery disabled
 
 springdoc:
   api-docs:
