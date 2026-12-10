@@ -31,6 +31,9 @@ import java.time.Duration
 import java.time.Instant
 import java.util.HexFormat
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * ADM-08 / ADM-10 / ADM-12 / D-13: the password step of the two-step admin login. A correct password yields only a
@@ -261,6 +264,154 @@ class AdminLoginIntegrationTest : BaseIntegrationTest() {
         assertEquals(0, admin["failed_attempts"])
         assertNull(admin["failure_window_started_at"])
         assertNull(admin["locked_until"])
+    }
+
+    // ---- Task 2: replay, window, lockout interplay and parallel codes ----
+
+    /** A well-formed code that matches none of the three accepted steps for the current clock. */
+    private fun wrongCode(secret: ByteArray): String {
+        val valid = (-1..1).map { support.totpCode(secret, it) }.toSet()
+        return (3..40).map { support.totpCode(secret, it) }.first { it !in valid }
+    }
+
+    private fun adminRow(): Map<String, Any?> = jdbcTemplate.queryForMap("SELECT * FROM admins")
+
+    @Test
+    fun `a wrong code is a 401 that counts one failure and creates no session`() {
+        val secret = totpService.generateSecret()
+        support.createAdmin(totpSecret = secret)
+        val challenge = challengeFor()
+
+        postTotp(challenge, wrongCode(secret)).andExpect(status().isUnauthorized)
+
+        assertEquals(1, adminRow()["failed_attempts"])
+        assertEquals(1, auditCount("ADMIN_TOTP_FAILED"))
+        assertEquals("bad_code", latestAudit("ADMIN_TOTP_FAILED")["details"])
+        assertEquals("FAILURE", latestAudit("ADMIN_TOTP_FAILED")["outcome"])
+        assertEquals(0, count("admin_sessions"))
+        assertEquals(0, count("admin_refresh_tokens"))
+        assertEquals(0, auditCount("ADMIN_LOGIN_SUCCESS"))
+    }
+
+    @Test
+    fun `a used code cannot be replayed, an earlier step is refused and a later step is accepted`() {
+        val secret = totpService.generateSecret()
+        support.createAdmin(totpSecret = secret)
+
+        postTotp(challengeFor(), support.totpCode(secret)).andExpect(status().isOk)
+        assertEquals(1, count("admin_sessions"))
+
+        postTotp(challengeFor(), support.totpCode(secret)).andExpect(status().isUnauthorized)
+        assertEquals("replay", latestAudit("ADMIN_TOTP_FAILED")["details"])
+        assertEquals(1, count("admin_sessions"))
+
+        postTotp(challengeFor(), support.totpCode(secret, -1)).andExpect(status().isUnauthorized)
+        assertEquals(2, auditCount("ADMIN_TOTP_FAILED"))
+        assertEquals(1, count("admin_sessions"))
+        assertEquals(2, adminRow()["failed_attempts"])
+
+        postTotp(challengeFor(), support.totpCode(secret, 1)).andExpect(status().isOk)
+        assertEquals(2, count("admin_sessions"))
+        assertEquals(2, count("admin_refresh_tokens"))
+        assertEquals(0, adminRow()["failed_attempts"])
+    }
+
+    @Test
+    fun `the accepted window is exactly one step either side`() {
+        val accepted = listOf(-1, 0, 1)
+        val rejected = listOf(-2, 2)
+        val cases = accepted.map { it to true } + rejected.map { it to false }
+        for ((offset, ok) in cases) {
+            val email = "window${offset + 5}@example.com"
+            val secret = totpService.generateSecret()
+            support.createAdmin(email = email, totpSecret = secret)
+            val challenge = challengeFor(email)
+            val response = postTotp(challenge, support.totpCode(secret, offset))
+            response.andExpect(status().`is`(if (ok) 200 else 401))
+        }
+        assertEquals(3, count("admin_sessions"))
+        assertEquals(2, auditCount("ADMIN_TOTP_FAILED"))
+    }
+
+    @Test
+    fun `password and code failures share one lockout counter and a locked account cannot finish the second step`() {
+        val secret = totpService.generateSecret()
+        support.createAdmin(totpSecret = secret)
+        val challenge = challengeFor()
+
+        repeat(3) { login("ops@example.com", "Wrong-Password-123").andExpect(status().isUnauthorized) }
+        postTotp(challenge, wrongCode(secret)).andExpect(status().isUnauthorized)
+        assertEquals(4, adminRow()["failed_attempts"])
+        assertNull(adminRow()["locked_until"])
+        postTotp(challenge, wrongCode(secret)).andExpect(status().isUnauthorized)
+
+        assertEquals(5, adminRow()["failed_attempts"])
+        assertEquals(ADMIN_TEST_ANCHOR.plus(Duration.ofMinutes(30)), instantOf("SELECT locked_until FROM admins"))
+        assertEquals(1, auditCount("ADMIN_ACCOUNT_LOCKED"))
+
+        postTotp(challenge, support.totpCode(secret)).andExpect(status().isUnauthorized)
+        assertEquals(0, count("admin_sessions"))
+        assertTrue((latestAudit("ADMIN_TOTP_FAILED")["details"] as String).startsWith("locked_until="))
+        assertEquals(5, adminRow()["failed_attempts"])
+
+        support.clock.advance(Duration.ofMinutes(30))
+        val fresh = challengeFor()
+        postTotp(fresh, support.totpCode(secret)).andExpect(status().isOk)
+        assertEquals(1, count("admin_sessions"))
+        assertEquals(0, adminRow()["failed_attempts"])
+        assertNull(adminRow()["locked_until"])
+        assertNull(adminRow()["failure_window_started_at"])
+    }
+
+    @Test
+    fun `two parallel requests with the same code and challenge yield one session and one failure`() {
+        val secret = totpService.generateSecret()
+        support.createAdmin(totpSecret = secret)
+        val challenge = challengeFor()
+        val code = support.totpCode(secret)
+
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            val ready = CountDownLatch(2)
+            val start = CountDownLatch(1)
+            val futures = (1..2).map {
+                pool.submit<Int> {
+                    ready.countDown()
+                    start.await()
+                    postTotp(challenge, code).andReturn().response.status
+                }
+            }
+            assertTrue(ready.await(10, TimeUnit.SECONDS))
+            start.countDown()
+            val statuses = futures.map { it.get(60, TimeUnit.SECONDS) }.sorted()
+            assertEquals(listOf(200, 401), statuses)
+        } finally {
+            pool.shutdownNow()
+        }
+
+        assertEquals(1, count("admin_sessions"))
+        assertEquals(1, count("admin_refresh_tokens"))
+        assertEquals(1, auditCount("ADMIN_LOGIN_SUCCESS"))
+        assertEquals(1, auditCount("ADMIN_TOTP_FAILED"))
+        assertEquals("replay", latestAudit("ADMIN_TOTP_FAILED")["details"])
+        assertEquals(1, adminRow()["failed_attempts"])
+    }
+
+    @Test
+    fun `a completed second step resets earlier failures and clears the window start`() {
+        val secret = totpService.generateSecret()
+        support.createAdmin(totpSecret = secret)
+        val challenge = challengeFor()
+        postTotp(challenge, wrongCode(secret)).andExpect(status().isUnauthorized)
+        postTotp(challenge, wrongCode(secret)).andExpect(status().isUnauthorized)
+        assertEquals(2, adminRow()["failed_attempts"])
+        assertNotNull(adminRow()["failure_window_started_at"])
+
+        postTotp(challenge, support.totpCode(secret)).andExpect(status().isOk)
+
+        assertEquals(0, adminRow()["failed_attempts"])
+        assertNull(adminRow()["failure_window_started_at"])
+        assertNull(adminRow()["locked_until"])
     }
 
     // ---- Task 3: enumeration safety, failure evidence and input edges ----
