@@ -1,20 +1,16 @@
 ---
 gsd_state_version: "1.0"
-milestone: v2.2
-status: completed
-stopped_at: Phase 18 complete — all phases complete
-last_updated: "2026-11-27T13:09:41.920Z"
-last_activity: 2026-11-23
-last_activity_desc: Milestone v2.2 completed and archived
-state_head: 5d4c63959f2dd73d5ef5c637d41f700f7fbcefec
-milestone_name: Safety, Moderation & Gated Access
-current_phase: 18
-current_phase_name: "Address tech debt: post-block redelivery + waitlist review warnings"
+milestone: v2.3
+milestone_name: Admin Moderation
+status: planning
+last_updated: "2026-12-10T12:00:53.131Z"
+last_activity: 2026-12-10
 progress:
-  total_phases: 6
-  completed_phases: 6
-  total_plans: 35
-  completed_plans: 35
+  total_phases: 0
+  completed_phases: 0
+  total_plans: 0
+  completed_plans: 0
+  percent: 0
 ---
 
 # Project State
@@ -70,10 +66,10 @@ Resume file: None
 
 ## Current Position
 
-Phase: Milestone v2.2 complete
+Phase: Not started (defining requirements)
 Plan: —
-Status: Awaiting next milestone
-Last activity: 2026-11-23 - Completed quick task 261123-j8f: Add 800px card rendition (catPhotoMedium/userPhotoMedium) to discovery feed
+Status: Defining requirements
+Last activity: 2026-12-10 — Milestone v2.3 started
 
 ## Operator Next Steps
 
