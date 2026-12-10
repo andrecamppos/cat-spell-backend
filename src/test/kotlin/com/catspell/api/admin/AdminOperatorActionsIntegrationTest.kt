@@ -344,4 +344,81 @@ class AdminOperatorActionsIntegrationTest : BaseIntegrationTest() {
 
         assertEquals(0, auditCount())
     }
+
+    // ---- Task 3: contract edges ----
+
+    @Test
+    fun `a reason is stored trimmed`() {
+        val seed = support.authenticated()
+
+        issue(seed.token, """{"reason":"   padded reason \t "}""").andExpect(status().isCreated)
+
+        assertEquals("padded reason", jdbcTemplate.queryForObject("SELECT reason FROM admin_audit_log", String::class.java))
+    }
+
+    @Test
+    fun `a reason with newlines quotes markup and non-ascii text round trips unchanged`() {
+        val seed = support.authenticated()
+        val reason = "line one\nline \"two\" <script>alert('x')</script> café 猫 🐱 100% ; DROP TABLE invites;--"
+        val body = objectMapper.writeValueAsString(mapOf("reason" to reason))
+
+        issue(seed.token, body).andExpect(status().isCreated)
+
+        assertEquals(reason, jdbcTemplate.queryForObject("SELECT reason FROM admin_audit_log", String::class.java))
+        assertEquals(1, inviteCount(), "a hostile reason is data and must not change what is issued")
+    }
+
+    @Test
+    fun `a validation 400 names the reason field in its violations`() {
+        val seed = support.authenticated()
+        val id = seedWaitlistEntry(jdbcTemplate, "violations@example.com", "CONFIRMED")
+
+        issue(seed.token, "{}")
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.violations[0].field").value("reason"))
+        convert(id, seed.token, body = """{"reason":"${"a".repeat(1001)}"}""")
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.violations[0].field").value("reason"))
+    }
+
+    @Test
+    fun `an unknown extra field is ignored`() {
+        val seed = support.authenticated()
+        val id = seedWaitlistEntry(jdbcTemplate, "extra@example.com", "CONFIRMED")
+
+        issue(seed.token, """{"reason":"with extras","actorAdminId":"${UUID.randomUUID()}","unexpected":true}""")
+            .andExpect(status().isCreated)
+        convert(id, seed.token, body = """{"reason":"with extras","adminId":"${UUID.randomUUID()}"}""")
+            .andExpect(status().isCreated)
+
+        assertEquals(2, auditCount())
+        assertEquals(
+            2,
+            jdbcTemplate.queryForObject("SELECT COUNT(*) FROM admin_audit_log WHERE actor_admin_id = ?", Int::class.java, seed.admin.id)
+        )
+    }
+
+    @Test
+    fun `a disabled admin token is indistinguishable from a garbage token and both endpoints agree`() {
+        val seed = support.authenticated()
+        jdbcTemplate.update("UPDATE admins SET enabled = FALSE WHERE id = ?", seed.admin.id)
+        val id = seedWaitlistEntry(jdbcTemplate, "disabled@example.com", "CONFIRMED")
+
+        // No token is answered by the entry point and an invalid token by the JWT filter; both are generic 401s.
+        // The disabled admin must not be distinguishable from any other invalid token (no account-state oracle).
+        val garbage = "not-a-token"
+        val disabledIssue = issue(seed.token, """{"reason":"x"}""").andExpect(status().isUnauthorized).andReturn().response.contentAsString
+        val garbageIssue = issue(garbage, """{"reason":"x"}""").andExpect(status().isUnauthorized).andReturn().response.contentAsString
+        val disabledConvert = convert(id, seed.token).andExpect(status().isUnauthorized).andReturn().response.contentAsString
+        val garbageConvert = convert(id, garbage).andExpect(status().isUnauthorized).andReturn().response.contentAsString
+        val anonymousIssue = issue(null, """{"reason":"x"}""").andExpect(status().isUnauthorized).andReturn().response.contentAsString
+        val anonymousConvert = convert(id, null).andExpect(status().isUnauthorized).andReturn().response.contentAsString
+
+        assertEquals(garbageIssue, disabledIssue)
+        assertEquals(garbageConvert, disabledConvert)
+        assertEquals(disabledIssue, disabledConvert)
+        assertEquals(anonymousIssue, anonymousConvert)
+        assertFalse(disabledIssue.contains("disabled", ignoreCase = true))
+        assertNothingChanged(id, "CONFIRMED")
+    }
 }
