@@ -5,16 +5,16 @@ milestone_name: Admin Moderation
 current_phase: 19
 current_phase_name: Admin Identity & Audit
 status: executing
-stopped_at: Completed 19-01-PLAN.md
-last_updated: "2026-12-10T15:50:19.491Z"
+stopped_at: Completed 19-02-PLAN.md
+last_updated: "2026-12-10T15:57:48.350Z"
 last_activity: 2026-12-10
 last_activity_desc: Phase 19 execution started
-state_head: c40572f390171571322444e0589e56dc8c7943e6
+state_head: 9a891d8e413a144df879d099e3f8add12ad5eaa1
 progress:
   total_phases: 5
   completed_phases: 0
   total_plans: 16
-  completed_plans: 1
+  completed_plans: 2
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 ## Current Position
 
 Phase: 19 (Admin Identity & Audit) — EXECUTING
-Plan: 2 of 16
+Plan: 3 of 16
 Status: Ready to execute
 Last activity: 2026-12-10 — Phase 19 execution started
 
@@ -52,6 +52,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 |------|----------|-------|-------|
 | - | - | - | - |
 | Phase 19 P01 | 12 min | 3 tasks | 14 files |
+| Phase 19 P02 | 12 min | 3 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -67,6 +68,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - v2.2 and earlier decisions are recorded in PROJECT.md Key Decisions and in archived phase SUMMARYs.
 - v2.3 research resolutions (see `.planning/research/SUMMARY.md`): migrations start at V26; single admin role (role column defaulting to `ADMIN`); sanctions live only in `user_sanctions` (suspension `ends_at` NOT NULL, indefinite means ban); device tokens kept on sanction (notice push needs them), match/message pushes gated instead; audit `details` is TEXT, not jsonb.
 - [Phase 19]: [19-01] AdminAuditLogRepository extends the bare Repository marker (save/findById/count only); GENERATED ALWAYS AS IDENTITY audit id and dollar-quoted trigger body both validated under Flyway; row-lock and @Modifying admin repository methods require a caller-provided read-write transaction
+- [Phase 19]: [19-02] TOTP hand-rolled on javax.crypto.Mac; TOTP secret at rest via AesBytesEncryptor GCM (no AesGcmBytesEncryptor, no AAD residual accepted); AdminPasswordService keeps a private BCryptPasswordEncoder(12), not a PasswordEncoder bean
 
 ### Pending Todos
 
@@ -98,8 +100,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-10T15:50:19.403Z
-Stopped at: Completed 19-01-PLAN.md
+Last session: 2026-12-10T15:57:48.243Z
+Stopped at: Completed 19-02-PLAN.md
 Resume file: None
 
 ---
