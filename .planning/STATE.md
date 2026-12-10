@@ -5,16 +5,16 @@ milestone_name: Admin Moderation
 current_phase: 19
 current_phase_name: Admin Identity & Audit
 status: executing
-stopped_at: Completed 19-04-PLAN.md
-last_updated: "2026-12-10T16:45:50.651Z"
+stopped_at: Completed 19-05-PLAN.md
+last_updated: "2026-12-10T17:22:18.956Z"
 last_activity: 2026-12-10
 last_activity_desc: Phase 19 execution started
-state_head: 3d992f9f6122dd7914d5dff1e24b306d17d9a074
+state_head: fc4b58f671bef7d00b357f4d310a72b6be54c69c
 progress:
   total_phases: 5
   completed_phases: 0
   total_plans: 16
-  completed_plans: 4
+  completed_plans: 5
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 ## Current Position
 
 Phase: 19 (Admin Identity & Audit) — EXECUTING
-Plan: 5 of 16
+Plan: 6 of 16
 Status: Ready to execute
 Last activity: 2026-12-10 — Phase 19 execution started
 
@@ -55,6 +55,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 19 P02 | 12 min | 3 tasks | 7 files |
 | Phase 19 P03 | 10 min | 3 tasks | 7 files |
 | Phase 19 P04 | 25 min | 3 tasks | 14 files |
+| Phase 19 P05 | 30 min | 3 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -73,6 +74,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 19]: [19-02] TOTP hand-rolled on javax.crypto.Mac; TOTP secret at rest via AesBytesEncryptor GCM (no AesGcmBytesEncryptor, no AAD residual accepted); AdminPasswordService keeps a private BCryptPasswordEncoder(12), not a PasswordEncoder bean
 - [Phase 19]: [19-03] Admin throttle is two per-IP families (ADMIN_AUTH for /api/admin/auth/* via admin-capacity, ADMIN_API for the rest via admin-api-capacity default 120); OPTIONS on /api/admin exempt; bare /api/admin/auth belongs to API family; ClientIpResolver bean shared with audit metadata
 - [Phase 19]: [19-04] AdminJwtService: separate HS512 key (app.admin.jwt-secret, must differ from jwt.secret), issuer catspell-admin, audiences catspell-admin-api/-challenge; strict now<exp enforced by the service; exp = min(iat+15m, session expiry) truncated down; startup fails with fixed value-free messages
+- [Phase 19]: [19-05] Admin chain order 1 with inline non-bean AdminJwtAuthenticationFilter and per-request live admin/session lookup; user chain order 2 denies /api/admin/**; blank admin CORS allowlist registers an empty deny-all CorsConfiguration so preflights answer 403 (Spring otherwise answers 200 with no headers)
 
 ### Pending Todos
 
@@ -104,8 +106,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-10T16:45:50.565Z
-Stopped at: Completed 19-04-PLAN.md
+Last session: 2026-12-10T17:22:18.898Z
+Stopped at: Completed 19-05-PLAN.md
 Resume file: None
 
 ---
