@@ -10,12 +10,14 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.DefaultApplicationArguments
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.dao.DataAccessException
 import org.springframework.context.annotation.Import
 import org.springframework.transaction.PlatformTransactionManager
 import java.time.Clock
@@ -241,5 +243,74 @@ class AdminBootstrapIntegrationTest : BaseIntegrationTest() {
             assertEquals(1, adminCount())
             assertEquals(1, auditCount("ADMIN_BOOTSTRAP_CREATED"))
         }
+    }
+
+    // ---- configuration validation (constructor failures need no database rows) ----
+
+    private fun assertStartupFails(message: String, vararg secrets: String, build: () -> AdminBootstrapRunner) {
+        val error = assertThrows(IllegalStateException::class.java) { build() }
+        assertEquals(message, error.message)
+        secrets.filter { it.isNotEmpty() }.forEach { assertFalse(error.message!!.contains(it)) }
+    }
+
+    @Test
+    fun `only one of the bootstrap pair fails startup`() {
+        val message = "app.admin.bootstrap-email and app.admin.bootstrap-password must be set together"
+        assertStartupFails(message, "ops@example.com") { runner(bootstrapEmail = "ops@example.com") }
+        assertStartupFails(message, password) { runner(bootstrapPassword = password) }
+    }
+
+    @Test
+    fun `bootstrap password boundaries are exact`() {
+        val policy = "app.admin.bootstrap-password does not meet the password policy " +
+            "(minimum 12 characters, maximum 72 bytes)"
+        val short = "a".repeat(11)
+        val min = "a".repeat(12)
+        val max = "a".repeat(72)
+        val long = "a".repeat(73)
+
+        assertStartupFails(policy, short) { runner(bootstrapEmail = "ops@example.com", bootstrapPassword = short) }
+        assertStartupFails(policy, long) { runner(bootstrapEmail = "ops@example.com", bootstrapPassword = long) }
+        runner(bootstrapEmail = "ops@example.com", bootstrapPassword = min)
+        runner(bootstrapEmail = "ops@example.com", bootstrapPassword = max)
+    }
+
+    @Test
+    fun `recovery pair and request id are validated`() {
+        val pair = "app.admin.recovery-totp-email and app.admin.recovery-request-id must be set together"
+        assertStartupFails(pair, "ops@example.com") { runner(recoveryEmail = "ops@example.com") }
+        assertStartupFails(pair, "req-1") { runner(recoveryRequestId = "req-1") }
+
+        val format = "app.admin.recovery-request-id must be 1 to 128 characters from A-Z a-z 0-9 . _ : -"
+        for (bad in listOf("a".repeat(129), "has space", "quo\"te")) {
+            assertStartupFails(format, bad) { runner(recoveryEmail = "ops@example.com", recoveryRequestId = bad) }
+        }
+        runner(recoveryEmail = "ops@example.com", recoveryRequestId = "aZ09._:-".repeat(16))
+    }
+
+    @Test
+    fun `malformed bootstrap emails fail startup without echoing the value`() {
+        val message = "app.admin.bootstrap-email must be a valid email address"
+        val tooLong = "a".repeat(251) + "@b.co"
+        for (bad in listOf("no-at-sign.example.com", "two@@example.com", "a@b@example.com", "@example.com", "ops@", tooLong)) {
+            assertStartupFails(message, bad) { runner(bootstrapEmail = bad, bootstrapPassword = password) }
+        }
+    }
+
+    @Test
+    fun `the stored bootstrap email is normalized and a second admin with that address is rejected`() {
+        run(runner(bootstrapEmail = "  Ops@Example.COM ", bootstrapPassword = password))
+
+        assertEquals("ops@example.com", jdbcTemplate.queryForObject("SELECT email FROM admins", String::class.java))
+        // The shared test schema is Hibernate-generated (unique email only); the V26 lowercase CHECK is proven
+        // against the Flyway-built schema in AdminAuditMigrationTest.
+        assertThrows(DataAccessException::class.java) {
+            jdbcTemplate.update(
+                "INSERT INTO admins (id, email, password_hash, role, enabled, must_change_password, failed_attempts, " +
+                    "created_at, updated_at) VALUES (?, 'ops@example.com', 'x', 'ADMIN', true, true, 0, now(), now())",
+                java.util.UUID.randomUUID()
+            )
+        }
+        assertEquals(1, adminCount())
     }
 }

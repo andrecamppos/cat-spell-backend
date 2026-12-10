@@ -52,6 +52,52 @@ class AdminBootstrapRunner(
     private val normalizedBootstrapEmail: String = bootstrapEmail.trim().lowercase()
     private val normalizedRecoveryEmail: String = recoveryEmail.trim().lowercase()
 
+    init {
+        validateConfiguration()
+    }
+
+    /**
+     * Fails startup on a half-set or malformed configuration instead of silently skipping it. Every message is
+     * fixed text: it never contains the supplied email, password or request id.
+     */
+    private fun validateConfiguration() {
+        val hasBootstrapEmail = normalizedBootstrapEmail.isNotEmpty()
+        val hasBootstrapPassword = bootstrapPassword.isNotEmpty()
+        check(hasBootstrapEmail == hasBootstrapPassword) {
+            "app.admin.bootstrap-email and app.admin.bootstrap-password must be set together"
+        }
+        val hasRecoveryEmail = normalizedRecoveryEmail.isNotEmpty()
+        val hasRecoveryRequestId = recoveryRequestId.isNotEmpty()
+        check(hasRecoveryEmail == hasRecoveryRequestId) {
+            "app.admin.recovery-totp-email and app.admin.recovery-request-id must be set together"
+        }
+
+        if (hasBootstrapEmail) {
+            val atSigns = normalizedBootstrapEmail.count { it == '@' }
+            val local = normalizedBootstrapEmail.substringBefore('@')
+            val domain = normalizedBootstrapEmail.substringAfter('@', "")
+            check(
+                atSigns == 1 && local.isNotEmpty() && domain.isNotEmpty() &&
+                    normalizedBootstrapEmail.length <= MAX_EMAIL_LENGTH
+            ) { "app.admin.bootstrap-email must be a valid email address" }
+            try {
+                passwordService.requireValidNewPassword(bootstrapPassword)
+            } catch (_: IllegalArgumentException) {
+                throw IllegalStateException(
+                    "app.admin.bootstrap-password does not meet the password policy " +
+                        "(minimum ${AdminPasswordService.MIN_LENGTH} characters, " +
+                        "maximum ${AdminPasswordService.MAX_BYTES} bytes)"
+                )
+            }
+        }
+
+        if (hasRecoveryRequestId) {
+            check(REQUEST_ID_PATTERN.matches(recoveryRequestId)) {
+                "app.admin.recovery-request-id must be 1 to 128 characters from A-Z a-z 0-9 . _ : -"
+            }
+        }
+    }
+
     override fun run(args: ApplicationArguments) {
         bootstrapFirstAdmin()
         recoverTotpIfRequested()
@@ -123,5 +169,10 @@ class AdminBootstrapRunner(
         if (applied) {
             log.info("Admin TOTP recovery applied from environment; the admin must re-enroll at next login")
         }
+    }
+
+    private companion object {
+        const val MAX_EMAIL_LENGTH = 255
+        val REQUEST_ID_PATTERN = Regex("[A-Za-z0-9._:-]{1,128}")
     }
 }
