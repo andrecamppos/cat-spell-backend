@@ -40,6 +40,9 @@ import java.time.temporal.ChronoUnit
 import java.util.HexFormat
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /** Seeds one waitlist row supplying every NOT NULL column (the create-drop test schema has no DB defaults). */
 private fun seedWaitlistEntry(jdbcTemplate: org.springframework.jdbc.core.JdbcTemplate, email: String, status: String): UUID {
@@ -184,5 +187,161 @@ class AdminOperatorActionsIntegrationTest : BaseIntegrationTest() {
         assertEquals(0, inviteCount())
         assertEquals(0, auditCount())
         assertNotNull(support)
+    }
+
+    // ---- Task 2: waitlist conversion ----
+
+    private fun convert(id: UUID, token: String?, body: String? = """{"reason":"batch 1"}"""): ResultActions =
+        mockMvc.perform(
+            post("/api/admin/waitlist/{id}/invite", id)
+                .apply { if (body != null) contentType(MediaType.APPLICATION_JSON).content(body) }
+                .apply { if (token != null) header(HttpHeaders.AUTHORIZATION, support.bearer(token)) }
+        )
+
+    private fun entryStatus(id: UUID): String =
+        jdbcTemplate.queryForObject("SELECT status FROM waitlist_entries WHERE id = ?", String::class.java, id)!!
+
+    private fun assertNothingChanged(id: UUID, expectedStatus: String) {
+        assertEquals(expectedStatus, entryStatus(id))
+        assertEquals(0, inviteCount())
+        assertEquals(0, auditCount())
+        assertEquals(0, sentMessages.size)
+    }
+
+    @Test
+    fun `converting a confirmed entry with a reason issues the invite and writes one audit row`() {
+        val seed = support.authenticated()
+        val id = seedWaitlistEntry(jdbcTemplate, "convert-ok@example.com", "CONFIRMED")
+
+        val result = convert(id, seed.token)
+            .andExpect(status().isCreated)
+            .andExpect(jsonPath("$.entryId").value(id.toString()))
+            .andExpect(jsonPath("$.code").isNotEmpty)
+        val code = codeOf(result)
+
+        assertEquals("INVITED", entryStatus(id))
+        assertEquals(1, sentMessages.size)
+        assertEquals(1, inviteCount())
+        assertEquals(1, auditCount())
+        val row = jdbcTemplate.queryForMap("SELECT * FROM admin_audit_log")
+        assertEquals("WAITLIST_CONVERTED", row["action"])
+        assertEquals("SUCCESS", row["outcome"])
+        assertEquals(seed.admin.id, row["actor_admin_id"])
+        assertEquals("WAITLIST_ENTRY", row["target_type"])
+        assertEquals(id.toString(), row["target_id"])
+        assertEquals("batch 1", row["reason"])
+        assertFalse(allAuditText().contains(code), "the raw invite code must never appear in an audit column")
+    }
+
+    @Test
+    fun `a missing body or an invalid reason is 400 and changes nothing while 1000 characters is accepted`() {
+        val seed = support.authenticated()
+        val id = seedWaitlistEntry(jdbcTemplate, "convert-validation@example.com", "CONFIRMED")
+
+        convert(id, seed.token, body = null).andExpect(status().isBadRequest)
+        convert(id, seed.token, body = "").andExpect(status().isBadRequest)
+        convert(id, seed.token, body = "{}").andExpect(status().isBadRequest)
+        convert(id, seed.token, body = """{"reason":""}""").andExpect(status().isBadRequest)
+        convert(id, seed.token, body = """{"reason":"   "}""").andExpect(status().isBadRequest)
+        convert(id, seed.token, body = """{"reason":null}""").andExpect(status().isBadRequest)
+        convert(id, seed.token, body = """{"reason":"${"a".repeat(1001)}"}""").andExpect(status().isBadRequest)
+        assertNothingChanged(id, "CONFIRMED")
+
+        val longReason = "b".repeat(1000)
+        convert(id, seed.token, body = """{"reason":"$longReason"}""").andExpect(status().isCreated)
+        assertEquals(longReason, jdbcTemplate.queryForObject("SELECT reason FROM admin_audit_log", String::class.java))
+    }
+
+    @Test
+    fun `the invite endpoint applies the same reason rules`() {
+        val seed = support.authenticated()
+
+        issue(seed.token, "{}").andExpect(status().isBadRequest)
+        issue(seed.token, """{"reason":"  "}""").andExpect(status().isBadRequest)
+        issue(seed.token, """{"reason":"${"a".repeat(1001)}"}""").andExpect(status().isBadRequest)
+        assertEquals(0, inviteCount())
+        assertEquals(0, auditCount())
+
+        val longReason = "c".repeat(1000)
+        issue(seed.token, """{"reason":"$longReason"}""").andExpect(status().isCreated)
+        assertEquals(longReason, jdbcTemplate.queryForObject("SELECT reason FROM admin_audit_log", String::class.java))
+    }
+
+    @Test
+    fun `a failed or hung email rolls back the conversion and its audit row`() {
+        val seed = support.authenticated()
+        val id = seedWaitlistEntry(jdbcTemplate, "convert-502@example.com", "CONFIRMED")
+
+        every { emailSender.send(any()) } returns EmailResult(EmailSendStatus.ERROR, errorDetail = "provider down")
+        convert(id, seed.token).andExpect(status().isBadGateway)
+        assertNothingChanged(id, "CONFIRMED")
+
+        every { emailSender.send(any()) } throws RuntimeException("smtp exploded")
+        convert(id, seed.token).andExpect(status().isBadGateway)
+        assertNothingChanged(id, "CONFIRMED")
+
+        every { emailSender.send(any()) } answers {
+            Thread.sleep(10_000)
+            EmailResult(EmailSendStatus.SUCCESS, messageId = "late")
+        }
+        convert(id, seed.token).andExpect(status().isBadGateway)
+        assertNothingChanged(id, "CONFIRMED")
+    }
+
+    @Test
+    fun `rejected conversions leave no audit row and send no email`() {
+        val seed = support.authenticated()
+        val pending = seedWaitlistEntry(jdbcTemplate, "convert-pending@example.com", "PENDING")
+        val invited = seedWaitlistEntry(jdbcTemplate, "convert-invited@example.com", "INVITED")
+
+        convert(pending, seed.token).andExpect(status().isConflict)
+        convert(invited, seed.token).andExpect(status().isConflict)
+        convert(UUID.randomUUID(), seed.token).andExpect(status().isNotFound)
+
+        assertEquals(0, inviteCount())
+        assertEquals(0, auditCount())
+        assertEquals(0, sentMessages.size)
+        assertEquals("PENDING", entryStatus(pending))
+        assertEquals("INVITED", entryStatus(invited))
+    }
+
+    @Test
+    fun `two simultaneous conversions of one entry produce one winner one invite one email one audit row`() {
+        val seed = support.authenticated()
+        val id = seedWaitlistEntry(jdbcTemplate, "convert-race@example.com", "CONFIRMED")
+        val pool = Executors.newFixedThreadPool(2)
+        val start = CountDownLatch(1)
+        val statuses = CopyOnWriteArrayList<Int>()
+        try {
+            val futures = (1..2).map {
+                pool.submit {
+                    start.await()
+                    statuses.add(convert(id, seed.token).andReturn().response.status)
+                }
+            }
+            start.countDown()
+            futures.forEach { it.get(30, TimeUnit.SECONDS) }
+        } finally {
+            pool.shutdownNow()
+        }
+
+        assertEquals(listOf(201, 409), statuses.sorted())
+        assertEquals(1, inviteCount())
+        assertEquals(1, sentMessages.size)
+        assertEquals(1, auditCount())
+        assertEquals("INVITED", entryStatus(id))
+    }
+
+    @Test
+    fun `listing the waitlist needs an admin token and writes no audit row`() {
+        val seed = support.authenticated()
+        seedWaitlistEntry(jdbcTemplate, "listed@example.com", "CONFIRMED")
+
+        mockMvc.perform(get("/api/admin/waitlist?status=confirmed").header(HttpHeaders.AUTHORIZATION, support.bearer(seed.token)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$[0].email").value("listed@example.com"))
+        mockMvc.perform(get("/api/admin/waitlist?status=confirmed")).andExpect(status().isUnauthorized)
+
+        assertEquals(0, auditCount())
     }
 }
