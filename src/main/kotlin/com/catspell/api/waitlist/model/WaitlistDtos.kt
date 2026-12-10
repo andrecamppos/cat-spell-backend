@@ -39,3 +39,14 @@ data class ConvertWaitlistResponse(
     val entryId: UUID,
     val code: String
 )
+
+/**
+ * Body of a waitlist conversion (D-08). The operator's justification is mandatory: non-blank and at most 1000
+ * characters. It is nullable with a default so a missing field becomes a validation 400 with violations rather than a
+ * deserialization error. Stored trimmed in the audit row.
+ */
+data class ConvertWaitlistRequest(
+    @field:NotBlank(message = "reason is required")
+    @field:Size(max = 1000, message = "reason must be at most 1000 characters")
+    val reason: String? = null
+)
