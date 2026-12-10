@@ -64,6 +64,12 @@ _Full phase details: `.planning/milestones/v2.2-ROADMAP.md`_
 
 </details>
 
+### Phase 19: Admin Moderation API
+
+**Goal:** Admins (separate credentials) can review photos and reports and act on them: remove photo, suspend/ban user, notify user.
+**Requirements:** ADM-01..ADM-07
+**Status:** Not planned (captured from /gsd-explore 2026-12-10; see `notes/admin-moderation-design.md`)
+
 ## Progress
 
 | Phase | Milestone | Plans Complete | Status | Completed |
