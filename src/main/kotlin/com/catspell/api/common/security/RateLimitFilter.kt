@@ -18,19 +18,23 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.web.cors.CorsConfiguration
 import java.time.Duration
-import java.util.concurrent.atomic.AtomicBoolean
 
 /** Rate-limit response headers a cross-origin page may read on a join 429; Retry-After is not CORS-safelisted. */
 private const val EXPOSED_RATE_LIMIT_HEADERS = "Retry-After, X-RateLimit-Remaining, X-RateLimit-Reset"
 
 /**
- * Per-client-IP throttle with three independent bucket families, each refilling once per minute:
+ * Per-client-IP throttle with four independent bucket families, each refilling once per minute:
  * - AUTH: the /api/auth endpoints in AUTH_PATHS ([capacity], rate-limit.capacity).
  * - WAITLIST_JOIN: POST /api/waitlist ([waitlistCapacity], rate-limit.waitlist-capacity). D-14 / WR-07(a): the public
  *   landing-page join has its own budget, so it can never spend a shared IP's login budget, and the reverse.
- * - ADMIN: /api/admin and everything under it, any method ([adminCapacity], rate-limit.admin-capacity). D-13 / WR-08:
- *   every operator request counts, and the filter runs ahead of the X-Admin-Token check, so guessing the operator
- *   secret is throttled whatever the guess.
+ * - ADMIN_AUTH: every path under /api/admin/auth/, any method ([adminCapacity], rate-limit.admin-capacity). ADM-08 /
+ *   D-12 / D-14: the strict per-IP layer in front of the per-account lockout, so credential and TOTP guessing is
+ *   throttled whatever the guess.
+ * - ADMIN_API: every other /api/admin path ([adminApiCapacity], rate-limit.admin-api-capacity). Authenticated operator
+ *   traffic has its own generous budget and never spends the strict login budget, and the reverse.
+ *
+ * CORS preflights (OPTIONS) to /api/admin are never throttled and consume no token, so a console on another origin is
+ * not locked out by its own preflights.
  *
  * WR-10: every family is a bounded, access-expiring [RateLimitBuckets] store (at most [maxTrackedKeys] client IPs each),
  * so rotating source addresses can never grow memory without bound. Every parameter has a default, so `RateLimitFilter()`
@@ -38,30 +42,35 @@ private const val EXPOSED_RATE_LIMIT_HEADERS = "Retry-After, X-RateLimit-Remaini
  *
  * D-14 / WR-07(c): [corsConfiguration] is the landing-page join's CORS policy ([WaitlistCorsPolicy]). A WAITLIST_JOIN
  * 429 granted to an allowed origin carries Access-Control-Allow-Origin and exposes the rate-limit headers, so the page
- * can read Retry-After cross-origin. Null (no allowed origins) means the 429 never carries a CORS grant.
+ * can read Retry-After cross-origin. Null (no allowed origins) means the 429 never carries a CORS grant. Admin 429s do
+ * not mirror CORS headers (the operator panel origin is still an open question).
+ *
+ * The client address comes from [ClientIpResolver] ([clientIpResolver], or one built from [trustedProxies] when null),
+ * the same resolver the audit metadata uses.
  */
 class RateLimitFilter(
     capacity: Long = 10,
-    private val trustedProxies: Set<String> = setOf("127.0.0.1", "::1"),
+    trustedProxies: Set<String> = setOf("127.0.0.1", "::1"),
     waitlistCapacity: Long = 10,
     adminCapacity: Long = 5,
     maxTrackedKeys: Long = 100_000,
-    private val corsConfiguration: CorsConfiguration? = null
+    private val corsConfiguration: CorsConfiguration? = null,
+    adminApiCapacity: Long = 120,
+    clientIpResolver: ClientIpResolver? = null
 ) : Filter {
 
-    private enum class BucketFamily { AUTH, WAITLIST_JOIN, ADMIN }
+    private enum class BucketFamily { AUTH, WAITLIST_JOIN, ADMIN_AUTH, ADMIN_API }
 
     private val log = LoggerFactory.getLogger(RateLimitFilter::class.java)
 
     private val authBuckets = RateLimitBuckets(capacity, Duration.ofMinutes(1), maxTrackedKeys)
     private val waitlistJoinBuckets = RateLimitBuckets(waitlistCapacity, Duration.ofMinutes(1), maxTrackedKeys)
-    private val adminBuckets = RateLimitBuckets(adminCapacity, Duration.ofMinutes(1), maxTrackedKeys)
+    private val adminAuthBuckets = RateLimitBuckets(adminCapacity, Duration.ofMinutes(1), maxTrackedKeys)
+    private val adminApiBuckets = RateLimitBuckets(adminApiCapacity, Duration.ofMinutes(1), maxTrackedKeys)
 
-    // D-17 / current IN-05: guards the one-shot misconfiguration WARN, so it can never be used to flood the log.
-    private val warnedUntrustedForwardedFor = AtomicBoolean(false)
-
-    // Built once at construction, so an invalid trusted-proxies entry fails bean creation (and startup) loudly.
-    private val trustedProxyMatcher = TrustedProxyMatcher(trustedProxies)
+    // Built once at construction, so an invalid trusted-proxies entry fails bean creation (and startup) loudly. The
+    // misconfiguration WARN keeps this filter's logger name.
+    private val ipResolver = clientIpResolver ?: ClientIpResolver(trustedProxies, log)
 
     private val AUTH_PATHS = setOf(
         "/api/auth/register",
@@ -88,11 +97,12 @@ class RateLimitFilter(
             return
         }
 
-        val clientIp = resolveClientIp(httpRequest)
+        val clientIp = ipResolver.resolve(httpRequest)
         val buckets = when (family) {
             BucketFamily.AUTH -> authBuckets
             BucketFamily.WAITLIST_JOIN -> waitlistJoinBuckets
-            BucketFamily.ADMIN -> adminBuckets
+            BucketFamily.ADMIN_AUTH -> adminAuthBuckets
+            BucketFamily.ADMIN_API -> adminApiBuckets
         }
         val probe = buckets.bucketFor(clientIp).tryConsumeAndReturnRemaining(1)
 
@@ -127,53 +137,21 @@ class RateLimitFilter(
         response.setHeader(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, EXPOSED_RATE_LIMIT_HEADERS)
     }
 
+    private fun isAdminPath(path: String): Boolean = path == "/api/admin" || path.startsWith("/api/admin/")
+
     /** The family that throttles this request, or null when the request is never throttled. */
     private fun bucketFamilyFor(method: String, path: String): BucketFamily? = when {
         // Exact method + path match for the public waitlist join (D-07). A `/api/waitlist` prefix match would also
         // throttle GET /api/waitlist/confirm links and CORS preflights, which must never be limited.
         method == "POST" && path == "/api/waitlist" -> BucketFamily.WAITLIST_JOIN
-        // D-13: any method, so every operator request counts (Open Question 1: successes count too).
-        path == "/api/admin" || path.startsWith("/api/admin/") -> BucketFamily.ADMIN
+        // A CORS preflight to the operator surface is never throttled and consumes no token from either admin family.
+        method == "OPTIONS" && isAdminPath(path) -> null
+        // D-14: the whole /api/admin/auth/ path family is the strict login budget (any method, successes count too).
+        // The bare /api/admin/auth path has no trailing segment, so it falls through to the API family.
+        path.startsWith("/api/admin/auth/") -> BucketFamily.ADMIN_AUTH
+        isAdminPath(path) -> BucketFamily.ADMIN_API
         AUTH_PATHS.any { path.startsWith(it) } -> BucketFamily.AUTH
         else -> null
-    }
-
-    // T-17-30: an internet-facing caller controls every request header it sends but never remoteAddr, so
-    // X-Forwarded-For is honored only when the directly-connecting peer is a configured trusted proxy. An untrusted
-    // peer is always keyed on its own socket address and can never borrow another IP's bucket by forging the header.
-    // T-17-33 / CR-01: for a trusted peer, the key is the rightmost hop that is not itself a trusted proxy, read across
-    // every X-Forwarded-For header line in arrival order (Tomcat RemoteIpValve semantics). Hops to the left of it are
-    // client-written and never chosen, so both appending proxies (nginx $proxy_add_x_forwarded_for, AWS ALB) and
-    // overwriting proxies work. If every hop is trusted, or there is none, the peer address itself is the key.
-    // D-15 / current WR-02: every hop is canonicalized (brackets and a trailing `:port` stripped, then re-rendered from
-    // the parsed address bytes) before both the trust check and key selection, so `ip:port` hops, trusted hops written
-    // with a port and alternative spellings all land on one bucket per address. A hop that is still not an IP literal
-    // fails safe: the peer address is the key, so arbitrary hop text can never mint a fresh bucket.
-    private fun resolveClientIp(request: HttpServletRequest): String {
-        val remoteAddr = request.remoteAddr
-        if (!trustedProxyMatcher.matches(remoteAddr)) {
-            // D-17: a reverse proxy missing from the trusted list makes every client share its bucket. Say so once,
-            // naming the peer and the setting. The header value is never logged.
-            val sentForwardedFor = request.getHeader("X-Forwarded-For") != null
-            if (sentForwardedFor && warnedUntrustedForwardedFor.compareAndSet(false, true)) {
-                log.warn(
-                    "Ignoring X-Forwarded-For from untrusted peer {}; if this is your reverse proxy, add it to " +
-                        "rate-limit.trusted-proxies (RATE_LIMIT_TRUSTED_PROXIES)",
-                    remoteAddr
-                )
-            }
-            return remoteAddr
-        }
-        val hops = request.getHeaders("X-Forwarded-For")?.toList().orEmpty()
-            .flatMap { line -> line.split(",") }
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-        for (hop in hops.asReversed()) {
-            val canonical = TrustedProxyMatcher.canonicalize(hop) ?: return remoteAddr
-            if (trustedProxyMatcher.matches(canonical)) continue
-            return canonical
-        }
-        return remoteAddr
     }
 }
 
@@ -186,21 +164,37 @@ class RateLimitFilterConfig(
     @Value("\${rate-limit.trusted-proxies:127.0.0.1,::1}") private val trustedProxiesRaw: String,
     // D-14: per-IP budget for POST /api/waitlist, separate from the auth budget above.
     @Value("\${rate-limit.waitlist-capacity:10}") private val waitlistCapacity: Long,
-    // D-13: strict per-IP budget for /api/admin/** that counts every request. Operators batch-converting entries should
-    // honor Retry-After or raise RATE_LIMIT_ADMIN_CAPACITY.
+    // D-14: strict per-IP budget for /api/admin/auth/** only (login, TOTP), in front of the per-account lockout.
     @Value("\${rate-limit.admin-capacity:5}") private val adminCapacity: Long,
+    // Generous per-IP budget for every other /api/admin path, so authenticated operator traffic never spends the login
+    // budget. Per IP, so a shared-NAT office can trip it; raise RATE_LIMIT_ADMIN_API_CAPACITY if so.
+    @Value("\${rate-limit.admin-api-capacity:120}") private val adminApiCapacity: Long,
     // WR-10: the most client IPs each bucket family tracks at once.
     @Value("\${rate-limit.max-tracked-keys:100000}") private val maxTrackedKeys: Long,
     // D-14: the same join CORS policy Spring Security registers, so a throttled join is readable by the same origins.
     private val waitlistCorsPolicy: WaitlistCorsPolicy
 ) {
 
+    private val trustedProxies: Set<String>
+        get() = trustedProxiesRaw.split(",").map { it.trim() }.filter { it.isNotBlank() }.toSet()
+
+    /** The shared client-IP resolver; the admin audit metadata injects this same bean (D-09). */
     @Bean
-    fun rateLimitFilterRegistration(): FilterRegistrationBean<RateLimitFilter> {
-        val trustedProxies = trustedProxiesRaw.split(",").map { it.trim() }.filter { it.isNotBlank() }.toSet()
+    fun clientIpResolver(): ClientIpResolver =
+        ClientIpResolver(trustedProxies, LoggerFactory.getLogger(RateLimitFilter::class.java))
+
+    @Bean
+    fun rateLimitFilterRegistration(clientIpResolver: ClientIpResolver): FilterRegistrationBean<RateLimitFilter> {
         val registration = FilterRegistrationBean(
             RateLimitFilter(
-                capacity, trustedProxies, waitlistCapacity, adminCapacity, maxTrackedKeys, waitlistCorsPolicy.configuration
+                capacity = capacity,
+                trustedProxies = trustedProxies,
+                waitlistCapacity = waitlistCapacity,
+                adminCapacity = adminCapacity,
+                maxTrackedKeys = maxTrackedKeys,
+                corsConfiguration = waitlistCorsPolicy.configuration,
+                adminApiCapacity = adminApiCapacity,
+                clientIpResolver = clientIpResolver
             )
         )
         // "/api/waitlist" is a servlet exact-match pattern. Without it the filter never runs on the join (Pitfall 1).

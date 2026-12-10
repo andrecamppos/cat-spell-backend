@@ -42,7 +42,8 @@ email:
 rate-limit:
   capacity: ${RATE_LIMIT_CAPACITY:10}   # auth endpoints: requests per client IP per minute
   waitlist-capacity: ${RATE_LIMIT_WAITLIST_CAPACITY:10}   # POST /api/waitlist: requests per client IP per minute
-  admin-capacity: ${RATE_LIMIT_ADMIN_CAPACITY:5}   # every /api/admin request, any method: per client IP per minute
+  admin-capacity: ${RATE_LIMIT_ADMIN_CAPACITY:5}   # /api/admin/auth/* only (login, TOTP), any method: per client IP per minute
+  admin-api-capacity: ${RATE_LIMIT_ADMIN_API_CAPACITY:120}   # every other /api/admin path: per client IP per minute
   max-tracked-keys: ${RATE_LIMIT_MAX_TRACKED_KEYS:100000}   # max keys held per bucket store; idle keys expire after one window
   trusted-proxies: "${RATE_LIMIT_TRUSTED_PROXIES:127.0.0.1,::1}"   # peers allowed to set X-Forwarded-For: exact IPs or CIDR, comma-separated (see docs/CONFIGURATION.md)
 
