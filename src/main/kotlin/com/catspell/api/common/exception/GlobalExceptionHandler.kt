@@ -99,6 +99,15 @@ class GlobalExceptionHandler : ResponseEntityExceptionHandler() {
         return problem
     }
 
+    @ExceptionHandler(AdminConflictException::class)
+    fun handleAdminConflict(ex: AdminConflictException): ProblemDetail {
+        // Business rejection of an admin-management action; the transaction rolled back and nothing was audited.
+        val problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.message ?: "Conflict")
+        problem.title = "Conflict"
+        problem.setProperty("code", ex.code)
+        return problem
+    }
+
     @ExceptionHandler(WaitlistInviteDeliveryException::class)
     fun handleWaitlistInviteDelivery(ex: WaitlistInviteDeliveryException): ProblemDetail {
         // The conversion was rolled back; the entry stays CONFIRMED so the operator can retry.

@@ -52,3 +52,7 @@ class WaitlistInviteDeliveryException(
     message: String = "Invite email could not be delivered",
     cause: Throwable? = null
 ) : RuntimeException(message, cause)
+
+// Admin account-management conflict (self-action, last active admin, duplicate email, unchanged state) → 409 with a
+// machine-readable code the operator panel can switch on.
+class AdminConflictException(val code: String, message: String) : RuntimeException(message)
