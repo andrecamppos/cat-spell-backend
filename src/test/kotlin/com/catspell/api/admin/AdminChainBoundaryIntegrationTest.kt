@@ -11,9 +11,11 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.context.annotation.Import
 import org.springframework.http.HttpHeaders
+import org.springframework.test.web.servlet.ResultActions
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import java.time.Duration
 import java.util.UUID
 
 /**
@@ -68,5 +70,58 @@ class AdminChainBoundaryIntegrationTest : BaseIntegrationTest() {
     fun `legacy shared-secret header alone gets 401 on an admin route`() {
         mockMvc.perform(get(unknownRoute).header("X-Admin-Token", "legacy-secret-value"))
             .andExpect(status().isUnauthorized)
+    }
+
+    // D-05 immediate-effect matrix: the same unexpired token flips from 404 to 401 on the very next request.
+
+    private fun probe(token: String): ResultActions =
+        mockMvc.perform(get(unknownRoute).header(HttpHeaders.AUTHORIZATION, support.bearer(token)))
+
+    @Test
+    fun `disabling the admin makes the very next request 401`() {
+        val seed = support.authenticated()
+        probe(seed.token).andExpect(status().isNotFound)
+
+        jdbcTemplate.update("UPDATE admins SET enabled = false WHERE id = ?", seed.admin.id)
+
+        probe(seed.token).andExpect(status().isUnauthorized)
+    }
+
+    @Test
+    fun `revoking the session deleting it or deleting the admin makes the next request 401`() {
+        val revoked = support.authenticated("revoked@example.com")
+        probe(revoked.token).andExpect(status().isNotFound)
+        jdbcTemplate.update("UPDATE admin_sessions SET revoked_at = NOW() WHERE id = ?", revoked.session.id)
+        probe(revoked.token).andExpect(status().isUnauthorized)
+
+        val sessionDeleted = support.authenticated("session-deleted@example.com")
+        probe(sessionDeleted.token).andExpect(status().isNotFound)
+        jdbcTemplate.update("DELETE FROM admin_sessions WHERE id = ?", sessionDeleted.session.id)
+        probe(sessionDeleted.token).andExpect(status().isUnauthorized)
+
+        val adminDeleted = support.authenticated("admin-deleted@example.com")
+        probe(adminDeleted.token).andExpect(status().isNotFound)
+        jdbcTemplate.update("DELETE FROM admins WHERE id = ?", adminDeleted.admin.id)
+        probe(adminDeleted.token).andExpect(status().isUnauthorized)
+    }
+
+    @Test
+    fun `session expiry is strict and an expired access token is rejected even with a live session`() {
+        // Session ends 10 minutes after the anchor, so the access token exp is capped to the same whole second.
+        val admin = support.createAdmin()
+        val session = support.createSession(admin, expiresAt = support.clock.instant().plus(Duration.ofMinutes(10)))
+        val token = support.accessToken(admin, session)
+
+        support.clock.set(session.expiresAt.minusMillis(1))
+        probe(token).andExpect(status().isNotFound)
+
+        support.clock.set(session.expiresAt)
+        probe(token).andExpect(status().isUnauthorized)
+
+        // Access token own exp: a long session, but 15 minutes later the 15-minute token is dead.
+        support.resetClock()
+        val longSeed = support.authenticated("long@example.com")
+        support.clock.advance(Duration.ofMinutes(15))
+        probe(longSeed.token).andExpect(status().isUnauthorized)
     }
 }
