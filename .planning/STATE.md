@@ -5,16 +5,16 @@ milestone_name: Admin Moderation
 current_phase: 19
 current_phase_name: Admin Identity & Audit
 status: executing
-stopped_at: Completed 19-09-PLAN.md
-last_updated: "2026-12-10T18:49:13.389Z"
+stopped_at: Completed 19-13-PLAN.md
+last_updated: "2026-12-10T19:03:05.539Z"
 last_activity: 2026-12-10
 last_activity_desc: Phase 19 execution started
-state_head: 48e34d32dc8b49fd2183018bf1dd41f4e1032be6
+state_head: 8f986c9684ebfa4a44cfb698cdb37c055ba2fd6c
 progress:
   total_phases: 5
   completed_phases: 0
   total_plans: 16
-  completed_plans: 8
+  completed_plans: 9
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 ## Current Position
 
 Phase: 19 (Admin Identity & Audit) — EXECUTING
-Plan: 9 of 16
+Plan: 10 of 16
 Status: Ready to execute
 Last activity: 2026-12-10 — Phase 19 execution started
 
@@ -59,6 +59,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 19 P08 | 22min | 3 tasks | 2 files |
 | Phase 19 P06 | 27 min | 3 tasks | 6 files |
 | Phase 19 P09 | 19 min | 3 tasks | 9 files |
+| Phase 19 P13 | 13 min | 3 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -83,6 +84,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 19]: 19-06: audited-mutation facade (AdminOperatorActions) wraps unchanged services plus MANDATORY audit write in one transaction; business rejections write no audit row (A8)
 - [Phase 19]: 19-09: Locked accounts return the identical generic 401; lock visible only in audit details. Correct password alone never resets counters (only completed second step does)
 - [Phase 19]: 19-09: Login failures return a sealed LoginResult; the controller throws the 401 after commit so counters and audit rows persist
+- [Phase 19]: [19-13] Audit list: keyset on identity id desc with v1:<id> canonical cursor; from/to parsed from raw strings (empty is 400); date bounds rounded up to the microsecond; any live admin may read, reads not audited
 
 ### Pending Todos
 
@@ -114,8 +116,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-10T18:49:13.289Z
-Stopped at: Completed 19-09-PLAN.md
+Last session: 2026-12-10T19:03:05.435Z
+Stopped at: Completed 19-13-PLAN.md
 Resume file: None
 
 ---
