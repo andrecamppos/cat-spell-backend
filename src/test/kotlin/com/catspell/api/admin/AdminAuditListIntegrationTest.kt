@@ -2,6 +2,7 @@ package com.catspell.api.admin
 
 import com.catspell.api.BaseIntegrationTest
 import com.catspell.api.admin.audit.AdminAuditAction
+import com.catspell.api.admin.audit.AdminAuditLogRepository
 import com.catspell.api.admin.audit.AdminAuditOutcome
 import com.catspell.api.admin.audit.AdminAuditService
 import com.catspell.api.admin.audit.AdminRequestMeta
@@ -19,11 +20,18 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultActions
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.web.bind.annotation.RequestMethod
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping
+import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.transaction.support.TransactionTemplate
 import java.sql.Timestamp
 import java.time.Instant
@@ -44,6 +52,7 @@ class AdminAuditListIntegrationTest : BaseIntegrationTest() {
     @Autowired lateinit var auditService: AdminAuditService
     @Autowired lateinit var transactionManager: PlatformTransactionManager
     @Autowired lateinit var userJwtService: JwtService
+    @Autowired @Qualifier("requestMappingHandlerMapping") lateinit var handlerMapping: RequestMappingHandlerMapping
 
     private val tx by lazy { TransactionTemplate(transactionManager) }
 
@@ -312,5 +321,219 @@ class AdminAuditListIntegrationTest : BaseIntegrationTest() {
         assertEquals("ghost@example.com", JsonPath.read<String>(body, "$.items[0].attemptedEmail"))
         assertEquals(null, JsonPath.read<String?>(body, "$.items[0].actorAdminId"))
         assertEquals("unknown_account", JsonPath.read<String>(body, "$.items[0].details"))
+    }
+
+    // ---- Task 3: keyset pagination --------------------------------------------------------------------------
+
+    /** Follows nextCursor to the end; returns each page's ids. Fails if the walk does not terminate. */
+    private fun walk(token: String, vararg params: Pair<String, String>): List<List<Long>> {
+        val pages = mutableListOf<List<Long>>()
+        var cursor: String? = null
+        repeat(100) {
+            val query = if (cursor == null) params.toList() else params.toList() + ("cursor" to cursor!!)
+            val body = list(token, *query.toTypedArray()).andExpect(status().isOk).body()
+            pages += ids(body)
+            cursor = nextCursor(body)
+            if (cursor == null) return pages
+        }
+        throw AssertionError("cursor walk did not terminate")
+    }
+
+    private fun b64(raw: String): String =
+        java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(raw.toByteArray())
+
+    @Test
+    fun `ties on occurred_at paginate with no overlap and no gap`() {
+        val token = support.authenticated().token
+        val inserted = (1..7).map { insertRow(occurredAt = at(50)) }
+
+        val pages = walk(token, "limit" to "3")
+
+        val expected = inserted.sortedDescending()
+        assertEquals(listOf(expected.subList(0, 3), expected.subList(3, 6), expected.subList(6, 7)), pages)
+    }
+
+    @Test
+    fun `a page ending exactly on the last row has a null cursor`() {
+        val token = support.authenticated().token
+        val six = (1..6).map { insertRow() }.sortedDescending()
+
+        val first = list(token, "limit" to "3").andExpect(status().isOk).body()
+        assertEquals(six.subList(0, 3), ids(first))
+        val cursor = requireNotNull(nextCursor(first))
+        val second = list(token, "limit" to "3", "cursor" to cursor).andExpect(status().isOk).body()
+        assertEquals(six.subList(3, 6), ids(second))
+        assertEquals(null, nextCursor(second))
+
+        val all = list(token, "limit" to "6").andExpect(status().isOk).body()
+        assertEquals(six, ids(all))
+        assertEquals(null, nextCursor(all))
+
+        // one more row: seven rows, pages of 3, 3 and 1
+        insertRow()
+        assertEquals(listOf(3, 3, 1), walk(token, "limit" to "3").map { it.size })
+    }
+
+    @Test
+    fun `four rows with limit three give a second page of one`() {
+        val token = support.authenticated().token
+        val rows = (1..4).map { insertRow() }.sortedDescending()
+
+        assertEquals(listOf(rows.subList(0, 3), rows.subList(3, 4)), walk(token, "limit" to "3"))
+    }
+
+    @Test
+    fun `empty table non matching filter and old cursor all return an empty page`() {
+        val token = support.authenticated().token
+
+        for (params in listOf(
+            emptyList(),
+            listOf("action" to "ADMIN_DISABLED"),
+            listOf("cursor" to AuditCursorForTest.encode(1))
+        )) {
+            list(token, *params.toTypedArray()).andExpect(status().isOk)
+                .andExpect(jsonPath("$.items").isArray)
+                .andExpect(jsonPath("$.items").isEmpty)
+                .andExpect(jsonPath("$.nextCursor").value(null as Any?))
+        }
+
+        val only = insertRow(details = "only")
+        assertEquals(listOf(only), ids(list(token).andExpect(status().isOk).body()))
+        val withCursor = list(token, "cursor" to AuditCursorForTest.encode(only)).andExpect(status().isOk).body()
+        assertEquals(emptyList<Long>(), ids(withCursor))
+        assertEquals(null, nextCursor(withCursor))
+        val missed = list(token, "action" to "ADMIN_DISABLED").andExpect(status().isOk).body()
+        assertEquals(emptyList<Long>(), ids(missed))
+    }
+
+    @Test
+    fun `limit is clamped to 1 to 200, defaults to 50 and a non numeric limit is 400`() {
+        val token = support.authenticated().token
+        insertBulk(205)
+
+        fun page(vararg params: Pair<String, String>) =
+            list(token, *params).andExpect(status().isOk).body()
+
+        assertEquals(1, ids(page("limit" to "0")).size)
+        assertEquals(1, ids(page("limit" to "-5")).size)
+        assertEquals(1, ids(page("limit" to "1")).size)
+        assertEquals(200, ids(page("limit" to "1000")).size)
+        assertTrue(nextCursor(page("limit" to "1000")) != null)
+        assertEquals(200, ids(page("limit" to "200")).size)
+        assertEquals(50, ids(page()).size)
+        assertTrue(nextCursor(page()) != null)
+        list(token, "limit" to "abc").andExpect(status().isBadRequest)
+        list(token, "limit" to "99999999999999999999").andExpect(status().isBadRequest)
+
+        // The whole table walks to the end with each row exactly once.
+        val all = walk(token, "limit" to "1000").flatten()
+        assertEquals(205, all.size)
+        assertEquals(205, all.toSet().size)
+    }
+
+    @Test
+    fun `forged and non canonical cursors are 400 and never echoed`() {
+        val token = support.authenticated().token
+        insertRow()
+
+        val tampered = listOf(
+            "!!!",
+            "djE6YWJj",
+            b64("v2:5"),
+            b64("v1:0"),
+            b64("v1:-3"),
+            b64("v1:99999999999999999999"),
+            b64("v1:5:6"),
+            "djE6NQ==",
+            b64("v1:05"),
+            b64("v1:+5"),
+            b64(" v1:5"),
+            b64("v1:5 "),
+            b64("v1:"),
+            b64("V1:5"),
+            "djE6NQ ",
+            "not base64 at all"
+        )
+        for (raw in tampered) {
+            val body = list(token, "cursor" to raw).andExpect(status().isBadRequest).body()
+            assertTrue(!body.contains(raw)) { "cursor echoed in response: $raw" }
+        }
+        list(token, "cursor" to "").andExpect(status().isBadRequest)
+
+        val newest = list(token, "cursor" to AuditCursorForTest.encode(Long.MAX_VALUE))
+            .andExpect(status().isOk).body()
+        assertEquals(1, ids(newest).size)
+    }
+
+    @Test
+    fun `rows inserted between page requests never shift the walk in progress`() {
+        val token = support.authenticated().token
+        val older = (1..10).map { insertRow() }.sortedDescending()
+
+        val first = list(token, "limit" to "3").andExpect(status().isOk).body()
+        assertEquals(older.subList(0, 3), ids(first))
+        var cursor = requireNotNull(nextCursor(first))
+
+        val meta = AdminRequestMeta.of("203.0.113.9", "JUnit/1.0")
+        val newer = tx.execute {
+            (1..5).map {
+                auditService.record(AdminAuditAction.ADMIN_UNLOCKED, AdminAuditOutcome.SUCCESS, null, meta).id!!
+            }
+        }!!
+        assertTrue(newer.all { it > older.first() })
+
+        val walked = mutableListOf<Long>()
+        walked += ids(first)
+        while (true) {
+            val body = list(token, "limit" to "3", "cursor" to cursor).andExpect(status().isOk).body()
+            walked += ids(body)
+            cursor = nextCursor(body) ?: break
+        }
+
+        assertEquals(older, walked)
+        assertTrue(walked.none { it in newer })
+    }
+
+    @Test
+    fun `cursor paging with a repeated filter returns only matching rows`() {
+        val token = support.authenticated().token
+        val a = UUID.randomUUID()
+        val b = UUID.randomUUID()
+        val mine = mutableListOf<Long>()
+        repeat(9) { i ->
+            val id = insertRow(actor = if (i % 3 == 0) b else a)
+            if (i % 3 != 0) mine += id
+        }
+
+        val pages = walk(token, "actor" to a.toString(), "limit" to "4")
+
+        assertEquals(listOf(mine.sortedDescending().take(4), mine.sortedDescending().drop(4)), pages)
+    }
+
+    @Test
+    fun `audit route is read only and exposes no write path`() {
+        val token = support.authenticated().token
+        insertRow()
+
+        for (request in listOf(
+            post(path), put(path), patch(path), delete(path)
+        )) {
+            mockMvc.perform(request.header(HttpHeaders.AUTHORIZATION, support.bearer(token)))
+                .andExpect(status().isMethodNotAllowed)
+        }
+        assertEquals(1L, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM admin_audit_log", Long::class.java))
+
+        val mappings = handlerMapping.handlerMethods.filter { (info, _) ->
+            info.pathPatternsCondition?.patternValues?.any { it == path || it.startsWith("$path/") } == true
+        }
+        assertEquals(1, mappings.size)
+        assertEquals(setOf(RequestMethod.GET), mappings.keys.single().methodsCondition.methods)
+
+        val declared = AdminAuditLogRepository::class.java.declaredMethods.map { it.name }.toSet()
+        assertEquals(setOf("save", "findById", "count"), declared)
+    }
+
+    private object AuditCursorForTest {
+        fun encode(id: Long): String = com.catspell.api.admin.audit.AuditCursor.encode(id)
     }
 }
