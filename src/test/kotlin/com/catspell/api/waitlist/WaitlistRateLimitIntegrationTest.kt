@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 @SpringBootTest
 @AutoConfigureMockMvc
-@TestPropertySource(properties = ["rate-limit.capacity=2", "rate-limit.trusted-proxies=127.0.0.1,::1,198.51.100.0/24", "rate-limit.waitlist-capacity=2", "rate-limit.admin-capacity=2"])
+@TestPropertySource(properties = ["rate-limit.capacity=2", "rate-limit.trusted-proxies=127.0.0.1,::1,198.51.100.0/24", "rate-limit.waitlist-capacity=2", "rate-limit.admin-capacity=2", "rate-limit.admin-api-capacity=2"])
 class WaitlistRateLimitIntegrationTest : BaseIntegrationTest() {
 
     @Autowired lateinit var mockMvc: MockMvc
@@ -122,7 +122,7 @@ class WaitlistRateLimitIntegrationTest : BaseIntegrationTest() {
     }
 
     @Test
-    fun `operator routes are throttled per IP before the token check`() {
+    fun `operator API routes are throttled per IP before authentication`() {
         val statuses = (1..3).map { adminListFromPeer(ADMIN_GUESSING_PEER) }
         assertEquals(
             listOf(401, 401, 429), statuses,
