@@ -2,8 +2,17 @@ package com.catspell.api.admin
 
 import com.catspell.api.BaseIntegrationTest
 import com.catspell.api.admin.security.AdminChallengePurpose
+import com.catspell.api.admin.security.AdminJwtAuthenticationFilter
 import com.catspell.api.admin.security.AdminJwtService
+import com.catspell.api.common.security.JwtAuthenticationFilter
 import com.catspell.api.common.security.JwtService
+import jakarta.servlet.Filter
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.springframework.boot.web.servlet.FilterRegistrationBean
+import org.springframework.context.ApplicationContext
+import org.springframework.mock.web.MockHttpServletRequest
+import org.springframework.security.web.FilterChainProxy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -31,6 +40,8 @@ class AdminChainBoundaryIntegrationTest : BaseIntegrationTest() {
     @Autowired lateinit var support: AdminTestSupport
     @Autowired lateinit var adminJwtService: AdminJwtService
     @Autowired lateinit var userJwtService: JwtService
+    @Autowired lateinit var filterChainProxy: FilterChainProxy
+    @Autowired lateinit var applicationContext: ApplicationContext
 
     @BeforeEach
     fun resetTestClock() = support.resetClock()
@@ -123,5 +134,32 @@ class AdminChainBoundaryIntegrationTest : BaseIntegrationTest() {
         val longSeed = support.authenticated("long@example.com")
         support.clock.advance(Duration.ofMinutes(15))
         probe(longSeed.token).andExpect(status().isUnauthorized)
+    }
+
+    // Wiring: the admin filter lives in the admin chain only, and is never a bean or a servlet registration.
+
+    private fun filtersFor(path: String): List<Filter> {
+        val request = MockHttpServletRequest("GET", path).apply { servletPath = path }
+        return filterChainProxy.filterChains.first { it.matches(request) }.filters
+    }
+
+    @Test
+    fun `admin filter is in the admin chain only and the user filter is in the user chain only`() {
+        val adminChain = filtersFor("/api/admin/x")
+        assertTrue(adminChain.any { it is AdminJwtAuthenticationFilter })
+        assertFalse(adminChain.any { it is JwtAuthenticationFilter })
+
+        val userChain = filtersFor("/api/profile")
+        assertTrue(userChain.any { it is JwtAuthenticationFilter })
+        assertFalse(userChain.any { it is AdminJwtAuthenticationFilter })
+    }
+
+    @Test
+    fun `admin jwt filter is neither a bean nor a servlet filter registration`() {
+        assertTrue(applicationContext.getBeansOfType(AdminJwtAuthenticationFilter::class.java).isEmpty())
+        val filterBeans = applicationContext.getBeansOfType(Filter::class.java).values
+        assertFalse(filterBeans.any { it is AdminJwtAuthenticationFilter })
+        val registrations = applicationContext.getBeansOfType(FilterRegistrationBean::class.java).values
+        assertFalse(registrations.any { it.filter is AdminJwtAuthenticationFilter })
     }
 }

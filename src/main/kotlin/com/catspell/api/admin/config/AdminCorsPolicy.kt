@@ -10,8 +10,8 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource
  * Operator-panel CORS policy (D-15): a config-driven allowlist from `app.admin.allowed-origins` (comma-separated),
  * deny-by-default. Exact origins only: a wildcard entry stops startup, and credentials are never allowed.
  *
- * With no origin configured [configuration] is null and nothing is registered on [source], so Spring answers every
- * preflight with 403 and emits no grant header. [source] is deliberately not a bean: the name `corsConfigurationSource`
+ * With no origin configured [configuration] is null and [source] holds an empty (deny-all) configuration, so Spring
+ * answers every preflight with 403 and emits no grant header. [source] is deliberately not a bean: the name `corsConfigurationSource`
  * belongs to the user chain's `SecurityConfig`, and the admin chain receives this source explicitly.
  */
 @Component
@@ -20,9 +20,13 @@ class AdminCorsPolicy(@Value("\${app.admin.allowed-origins:}") rawOrigins: Strin
     /** The operator CORS configuration, or null when no origin is configured. */
     val configuration: CorsConfiguration? = buildConfiguration(rawOrigins)
 
-    /** Maps every path under `/api/admin` to [configuration] only when it is non-null. */
+    /**
+     * Maps every path under `/api/admin` to [configuration]. When it is null an empty configuration (no allowed
+     * origin) is registered instead: with nothing registered Spring would short-circuit a preflight as 200 with no
+     * headers, whereas an empty configuration makes it answer 403, an explicit rejection.
+     */
     val source: CorsConfigurationSource = UrlBasedCorsConfigurationSource().also { registry ->
-        configuration?.let { registry.registerCorsConfiguration("/api/admin/**", it) }
+        registry.registerCorsConfiguration("/api/admin/**", configuration ?: CorsConfiguration())
     }
 
     private fun buildConfiguration(rawOrigins: String): CorsConfiguration? {
