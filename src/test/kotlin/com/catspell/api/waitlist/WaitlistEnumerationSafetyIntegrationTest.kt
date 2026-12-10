@@ -22,7 +22,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * WAIT-01 success criterion 1 / D-04: no caller can tell new, pending, confirmed, invited, `+suffix` and per-email
  * throttled addresses apart from the join response. Also proves the JWT filter ignores stale Bearer headers on the
  * public waitlist routes (RESEARCH Pattern 1 step 2) and the operator routes (D-12), while still rejecting them on
- * protected routes and on look-alike paths (IN-06).
+ * protected routes and on look-alike paths (IN-06). Operator routes belong to the admin chain, so the app JWT
+ * filter skips them and never answers for them (enumeration safety of operator routes is asserted against the admin
+ * chain in WaitlistAdminIntegrationTest).
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -97,7 +99,7 @@ class WaitlistEnumerationSafetyIntegrationTest : BaseIntegrationTest() {
 
     @Test
     fun `a stale Bearer header does not block the operator waitlist list`() {
-        // D-12: operator routes authenticate with X-Admin-Token in AdminTokenFilter, never with a JWT.
+        // D-12: operator routes are authenticated by the admin chain with its own key, never by the app JWT filter.
         val (chain, response) = runJwtFilter("GET", "/api/admin/waitlist")
         assertNotNull(chain.request, "the operator list must reach the rest of the filter chain")
         assertNotEquals(401, response.status, "the JWT filter must not write a 401 on an operator route")

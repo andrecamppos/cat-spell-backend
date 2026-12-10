@@ -1,7 +1,8 @@
 package com.catspell.api.waitlist
 
 import com.catspell.api.BaseIntegrationTest
-import com.catspell.api.TEST_ADMIN_TOKEN
+import com.catspell.api.admin.AdminTestConfig
+import com.catspell.api.admin.AdminTestSupport
 import com.catspell.api.common.exception.ResourceNotFoundException
 import com.catspell.api.common.exception.WaitlistEntryNotConvertibleException
 import com.catspell.api.common.exception.WaitlistInviteDeliveryException
@@ -28,6 +29,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
 import org.springframework.context.annotation.Primary
+import org.springframework.http.HttpHeaders
+import org.springframework.http.MediaType
 import org.springframework.test.context.TestPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
@@ -46,7 +49,11 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 private const val CONVERT_URL = "/api/admin/waitlist/{id}/invite"
-private const val CONVERT_TOKEN_HEADER = "X-Admin-Token"
+private const val LEGACY_TOKEN_HEADER = "X-Admin-Token"
+
+/** A 34-character value in the shape of the retired shared secret. Its value is irrelevant: it must open nothing. */
+private val LEGACY_TOKEN_VALUE = "a".repeat(34)
+private const val CONVERT_BODY = """{"reason":"integration test"}"""
 private const val INVITE_URL = "catspell://register"
 
 /** Seeds one waitlist row supplying every NOT NULL column (the create-drop test schema has no DB defaults). */
@@ -80,8 +87,8 @@ private fun seedEntry(jdbcTemplate: org.springframework.jdbc.core.JdbcTemplate, 
  */
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import(WaitlistConvertIntegrationTest.MockEmailConfig::class)
-@TestPropertySource(properties = ["app.invite.admin-token=$TEST_ADMIN_TOKEN", "app.waitlist.invite-send-timeout-ms=1000"])
+@Import(WaitlistConvertIntegrationTest.MockEmailConfig::class, AdminTestConfig::class)
+@TestPropertySource(properties = ["app.waitlist.invite-send-timeout-ms=1000"])
 class WaitlistConvertIntegrationTest : BaseIntegrationTest() {
 
     @TestConfiguration
@@ -95,11 +102,16 @@ class WaitlistConvertIntegrationTest : BaseIntegrationTest() {
     @Autowired lateinit var emailSender: EmailSender
     @Autowired lateinit var mockMvc: MockMvc
     @Autowired lateinit var objectMapper: ObjectMapper
+    @Autowired lateinit var adminTestSupport: AdminTestSupport
+
+    private lateinit var adminBearer: String
 
     private val sentMessages = CopyOnWriteArrayList<EmailMessage>()
 
     @BeforeEach
     fun setupEmailCapture() {
+        adminTestSupport.resetClock()
+        adminBearer = adminTestSupport.bearer(adminTestSupport.authenticated().token)
         clearMocks(emailSender)
         sentMessages.clear()
         every { emailSender.send(capture(sentMessages)) } returns EmailResult(EmailSendStatus.SUCCESS, messageId = "test")
@@ -234,8 +246,16 @@ class WaitlistConvertIntegrationTest : BaseIntegrationTest() {
 
     // ---- HTTP: POST /api/admin/waitlist/{id}/invite (D-09) ----
 
-    private fun convertRequest(id: UUID, token: String?) =
-        mockMvc.perform(post(CONVERT_URL, id).apply { if (token != null) header(CONVERT_TOKEN_HEADER, token) })
+    private fun admin(): String = adminBearer
+
+    /** [authorization] is the full Authorization header value, or null to send no credentials. */
+    private fun convertRequest(id: UUID, authorization: String?) =
+        mockMvc.perform(
+            post(CONVERT_URL, id)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(CONVERT_BODY)
+                .apply { if (authorization != null) header(HttpHeaders.AUTHORIZATION, authorization) }
+        )
 
     private fun assertNoSideEffects(id: UUID?, expectedStatus: String?) {
         if (id != null && expectedStatus != null) assertEquals(expectedStatus, entryStatus(id))
@@ -247,7 +267,7 @@ class WaitlistConvertIntegrationTest : BaseIntegrationTest() {
     fun `http convert of a confirmed entry returns 201 with the entry id and a code stored hashed`() {
         val id = seedEntry(jdbcTemplate, "http-ok@example.com", "CONFIRMED")
 
-        val result = convertRequest(id, TEST_ADMIN_TOKEN)
+        val result = convertRequest(id, admin())
             .andExpect(status().isCreated)
             .andExpect(jsonPath("$.entryId").value(id.toString()))
             .andExpect(jsonPath("$.code").isNotEmpty)
@@ -262,7 +282,7 @@ class WaitlistConvertIntegrationTest : BaseIntegrationTest() {
     fun `http convert of a pending entry returns 409 not convertible`() {
         val id = seedEntry(jdbcTemplate, "http-pending@example.com", "PENDING")
 
-        convertRequest(id, TEST_ADMIN_TOKEN)
+        convertRequest(id, admin())
             .andExpect(status().isConflict)
             .andExpect(jsonPath("$.title").value("Conflict"))
             .andExpect(jsonPath("$.code").value("WAITLIST_ENTRY_NOT_CONVERTIBLE"))
@@ -273,9 +293,9 @@ class WaitlistConvertIntegrationTest : BaseIntegrationTest() {
     @Test
     fun `http second convert of the same entry returns 409 with the same body`() {
         val id = seedEntry(jdbcTemplate, "http-twice@example.com", "CONFIRMED")
-        convertRequest(id, TEST_ADMIN_TOKEN).andExpect(status().isCreated)
+        convertRequest(id, admin()).andExpect(status().isCreated)
 
-        convertRequest(id, TEST_ADMIN_TOKEN)
+        convertRequest(id, admin())
             .andExpect(status().isConflict)
             .andExpect(jsonPath("$.title").value("Conflict"))
             .andExpect(jsonPath("$.code").value("WAITLIST_ENTRY_NOT_CONVERTIBLE"))
@@ -286,7 +306,7 @@ class WaitlistConvertIntegrationTest : BaseIntegrationTest() {
 
     @Test
     fun `http convert of an unknown id returns 404`() {
-        convertRequest(UUID.randomUUID(), TEST_ADMIN_TOKEN)
+        convertRequest(UUID.randomUUID(), admin())
             .andExpect(status().isNotFound)
             .andExpect(jsonPath("$.title").value("Not Found"))
 
@@ -298,7 +318,7 @@ class WaitlistConvertIntegrationTest : BaseIntegrationTest() {
         val id = seedEntry(jdbcTemplate, "http-502@example.com", "CONFIRMED")
         every { emailSender.send(any()) } returns EmailResult(EmailSendStatus.ERROR, errorDetail = "provider down")
 
-        convertRequest(id, TEST_ADMIN_TOKEN)
+        convertRequest(id, admin())
             .andExpect(status().isBadGateway)
             .andExpect(jsonPath("$.title").value("Bad Gateway"))
             .andExpect(jsonPath("$.code").value("WAITLIST_INVITE_DELIVERY_FAILED"))
@@ -315,7 +335,7 @@ class WaitlistConvertIntegrationTest : BaseIntegrationTest() {
         }
 
         val startedAt = System.nanoTime()
-        convertRequest(id, TEST_ADMIN_TOKEN)
+        convertRequest(id, admin())
             .andExpect(status().isBadGateway)
             .andExpect(jsonPath("$.code").value("WAITLIST_INVITE_DELIVERY_FAILED"))
         val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
@@ -324,13 +344,13 @@ class WaitlistConvertIntegrationTest : BaseIntegrationTest() {
         assertRolledBack(id)
 
         every { emailSender.send(capture(sentMessages)) } returns EmailResult(EmailSendStatus.SUCCESS, messageId = "ok")
-        convertRequest(id, TEST_ADMIN_TOKEN).andExpect(status().isCreated)
+        convertRequest(id, admin()).andExpect(status().isCreated)
         assertEquals("INVITED", entryStatus(id))
         assertEquals(1, inviteCount())
     }
 
     @Test
-    fun `http convert with a missing token returns 401 for an existing id with no side effects`() {
+    fun `http convert with missing credentials returns 401 for an existing id with no side effects`() {
         val id = seedEntry(jdbcTemplate, "http-notoken@example.com", "CONFIRMED")
 
         convertRequest(id, null)
@@ -341,10 +361,10 @@ class WaitlistConvertIntegrationTest : BaseIntegrationTest() {
     }
 
     @Test
-    fun `http convert with a wrong token returns 401 for an existing id with no side effects`() {
+    fun `http convert with a garbage bearer returns 401 for an existing id with no side effects`() {
         val id = seedEntry(jdbcTemplate, "http-wrongtoken@example.com", "CONFIRMED")
 
-        convertRequest(id, "wrong-secret")
+        convertRequest(id, "Bearer garbage")
             .andExpect(status().isUnauthorized)
             .andExpect(jsonPath("$.title").value("Unauthorized"))
 
@@ -352,7 +372,7 @@ class WaitlistConvertIntegrationTest : BaseIntegrationTest() {
     }
 
     @Test
-    fun `http convert with a missing token returns 401 for a random id too`() {
+    fun `http convert with missing credentials returns 401 for a random id too`() {
         convertRequest(UUID.randomUUID(), null)
             .andExpect(status().isUnauthorized)
             .andExpect(jsonPath("$.title").value("Unauthorized"))
@@ -361,24 +381,39 @@ class WaitlistConvertIntegrationTest : BaseIntegrationTest() {
     }
 
     @Test
-    fun `http convert with a wrong token returns 401 for a random id too`() {
-        convertRequest(UUID.randomUUID(), "wrong-secret")
+    fun `http convert with a garbage bearer returns 401 for a random id too`() {
+        convertRequest(UUID.randomUUID(), "Bearer garbage")
             .andExpect(status().isUnauthorized)
             .andExpect(jsonPath("$.title").value("Unauthorized"))
 
         assertNoSideEffects(null, null)
     }
+
+    @Test
+    fun `http convert with only the retired shared-secret header returns 401 and converts nothing`() {
+        val id = seedEntry(jdbcTemplate, "http-legacy@example.com", "CONFIRMED")
+
+        mockMvc.perform(
+            post(CONVERT_URL, id)
+                .header(LEGACY_TOKEN_HEADER, LEGACY_TOKEN_VALUE)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(CONVERT_BODY)
+        )
+            .andExpect(status().isUnauthorized)
+            .andExpect(jsonPath("$.title").value("Unauthorized"))
+
+        assertNoSideEffects(id, "CONFIRMED")
+    }
 }
 
 /**
- * Proves deny-by-default for the convert route: with a blank app.invite.admin-token every request is 401, even one
- * carrying a plausible token, and nothing is converted, issued or emailed. The property is pinned explicitly because
- * the test application.yml reads INVITE_ADMIN_TOKEN from the environment.
+ * Proves the retired shared-secret header opens nothing on the convert route: a request carrying only the legacy
+ * header, or no credentials at all, is 401 and nothing is converted, issued or emailed. There is no configuration
+ * switch left that could re-enable it.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(WaitlistConvertIntegrationTest.MockEmailConfig::class)
-@TestPropertySource(properties = ["app.invite.admin-token="])
 class WaitlistConvertDenyByDefaultIntegrationTest : BaseIntegrationTest() {
 
     @Autowired lateinit var mockMvc: MockMvc
@@ -391,10 +426,10 @@ class WaitlistConvertDenyByDefaultIntegrationTest : BaseIntegrationTest() {
     }
 
     @Test
-    fun `convert is 401 when admin-token is blank even with a plausible header`() {
+    fun `convert is 401 with only a plausible legacy header`() {
         val id = seedEntry(jdbcTemplate, "deny@example.com", "CONFIRMED")
 
-        mockMvc.perform(post(CONVERT_URL, id).header(CONVERT_TOKEN_HEADER, TEST_ADMIN_TOKEN))
+        mockMvc.perform(post(CONVERT_URL, id).header(LEGACY_TOKEN_HEADER, LEGACY_TOKEN_VALUE))
             .andExpect(status().isUnauthorized)
             .andExpect(jsonPath("$.title").value("Unauthorized"))
 
@@ -404,7 +439,7 @@ class WaitlistConvertDenyByDefaultIntegrationTest : BaseIntegrationTest() {
     }
 
     @Test
-    fun `convert is 401 when admin-token is blank and no header is sent`() {
+    fun `convert is 401 when no header is sent`() {
         mockMvc.perform(post(CONVERT_URL, UUID.randomUUID()))
             .andExpect(status().isUnauthorized)
             .andExpect(jsonPath("$.title").value("Unauthorized"))
