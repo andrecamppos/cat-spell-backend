@@ -1,6 +1,9 @@
 package com.catspell.api.admin.session
 
 import com.catspell.api.admin.account.Admin
+import com.catspell.api.admin.audit.AdminAuditAction
+import com.catspell.api.admin.audit.AdminAuditOutcome
+import com.catspell.api.admin.audit.AdminAuditService
 import com.catspell.api.admin.audit.AdminRequestMeta
 import com.catspell.api.admin.security.AdminJwtService
 import org.springframework.stereotype.Service
@@ -33,6 +36,7 @@ class AdminSessionService(
     private val sessionRepository: AdminSessionRepository,
     private val refreshTokenRepository: AdminRefreshTokenRepository,
     private val jwtService: AdminJwtService,
+    private val auditService: AdminAuditService,
     private val clock: Clock
 ) {
 
@@ -88,7 +92,7 @@ class AdminSessionService(
         val now = clock.instant()
         val hash = hashToken(rawRefreshToken)
 
-        if (refreshTokenRepository.claim(hash, now) == 0) return RefreshResult.Failed
+        if (refreshTokenRepository.claim(hash, now) == 0) return rejectUnclaimed(hash, now, meta)
 
         val token = refreshTokenRepository.findByTokenHash(hash) ?: return RefreshResult.Failed
         val session = sessionRepository.findById(token.sessionId).orElse(null) ?: return RefreshResult.Failed
@@ -117,6 +121,32 @@ class AdminSessionService(
         )
     }
 
+    /**
+     * The claim matched nothing. The token row is read only now (the first read in this transaction, so its columns are
+     * current): no row means an unknown token and an unused row means an expired one, neither names an account so
+     * neither is audited. A row that is already used is reuse of a rotated token, a stolen-token signal (D-14): the
+     * whole session family is revoked and the evidence is written once, only when this call performed the revocation,
+     * so a second replay or the loser of a concurrent race that finds the session already revoked adds no second row.
+     */
+    private fun rejectUnclaimed(hash: String, now: Instant, meta: AdminRequestMeta): RefreshResult {
+        val token = refreshTokenRepository.findByTokenHash(hash) ?: return RefreshResult.Failed
+        if (token.usedAt == null) return RefreshResult.Failed
+
+        val session = sessionRepository.findById(token.sessionId).orElse(null)
+        if (sessionRepository.revokeSession(token.sessionId, now, REASON_REFRESH_REUSE) == 1) {
+            auditService.record(
+                action = AdminAuditAction.ADMIN_REFRESH_REUSE_DETECTED,
+                outcome = AdminAuditOutcome.FAILURE,
+                actorAdminId = session?.adminId,
+                meta = meta,
+                targetType = "SESSION",
+                targetId = token.sessionId.toString(),
+                details = "refresh_token_reuse"
+            )
+        }
+        return RefreshResult.Failed
+    }
+
     private fun newRefreshToken(): String {
         val bytes = ByteArray(REFRESH_BYTES)
         random.nextBytes(bytes)
@@ -126,6 +156,10 @@ class AdminSessionService(
     companion object {
         val SESSION_CAP: Duration = Duration.ofHours(8)
         private const val REFRESH_BYTES = 32
+
+        /** Revocation reasons; both fit the 32-character `revoked_reason` column. */
+        private const val REASON_REFRESH_REUSE = "REFRESH_REUSE"
+        private const val REASON_LOGOUT = "LOGOUT"
 
         /** SHA-256 hex of a raw refresh token; shared with rotation in plan 19-14. */
         fun hashToken(raw: String): String =
