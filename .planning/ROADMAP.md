@@ -138,7 +138,7 @@ Plans:
   4. Banning a user ends their active matches; suspending keeps them dormant and they return when the suspension ends.
   5. A banned email address cannot register a new account.
 
-**Plans**: 9/9 plans executed
+**Plans**: 9/13 plans executed (4 gap-closure plans pending)
 
 Plans:
 **Wave 1**
@@ -159,6 +159,18 @@ Plans:
 
 **Wave 5** *(blocked on Wave 4 completion)*
 - [x] 20-09-PLAN.md — CONFIGURATION, API and OpenAPI documentation with a drift test; phase gate
+
+**Gap closure** *(code-review warnings WR-01 to WR-03; WR-04 accepted, D-06 stays)*
+
+**Gap wave 1**
+- [ ] 20-10-PLAN.md — Email-change denylist guards in change-email and confirm-email-change (WR-01)
+- [ ] 20-11-PLAN.md — V28 migration: per-sanction denylist ownership (WR-03) and open-BAN unique index (WR-02 database guarantee)
+
+**Gap wave 2** *(blocked on gap wave 1 completion)*
+- [ ] 20-12-PLAN.md — ban() serialized per user by a row lock; concurrent-ban race tests (WR-02)
+
+**Gap wave 3** *(blocked on gap wave 2 completion)*
+- [ ] 20-13-PLAN.md — OpenAPI, API and CONFIGURATION documentation plus drift guard for the gap closure; phase gate
 
 ### Phase 21: Admin Actions & User Notices
 
