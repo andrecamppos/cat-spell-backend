@@ -21,13 +21,15 @@ info:
     (see the `Unauthorized` response). This applies globally to every
     secured operation and is not repeated per-endpoint below.
 
-    Operator endpoints under `/api/admin/**` do **not** use a JWT. They
-    authenticate with a shared secret in the `X-Admin-Token` header (see the
-    `adminToken` security scheme). The check is deny-by-default: if
-    `app.invite.admin-token` is blank, every operator request is rejected. A
-    missing or wrong token gets a generic `401` (`detail: Not authorized`),
-    checked before the request body or parameters are read. A stale
-    `Authorization` header on these routes is ignored.
+    Operator endpoints under `/api/admin/**` do **not** accept user tokens. An
+    operator signs in with an individual admin account in two steps
+    (`/api/admin/auth/login`, then `/api/admin/auth/totp`) and sends the
+    resulting admin access token as `Authorization: Bearer ...` (see the
+    `adminBearer` security scheme). Admin tokens use a separate signing key and
+    are never interchangeable with user tokens. Every failure on these routes
+    is a generic `401` that never says which check failed, and it is evaluated
+    before the request body or parameters are read. See the **Admin** tag for
+    the full flow.
 
     ## Age gate & invite gate
     Registration requires a `dateOfBirth`. Applicants younger than the configured
@@ -83,13 +85,15 @@ info:
     are rejected.
 
     ## Rate limiting
-    Per-client-IP limits, each refilling every minute, in three independent buckets:
+    Per-client-IP limits, each refilling every minute, in four independent buckets:
     - **Auth** — `register`, `login`, `refresh`, `forgot-password`,
       `resend-verification`, `change-email` (default 10/min).
     - **Waitlist join** — `POST /api/waitlist` only (default 10/min). Confirm
       links are never throttled.
-    - **Operator** — every `/api/admin/**` request, any method, successful or not
-      (default 5/min).
+    - **Operator auth** — every `/api/admin/auth/*` request, any method,
+      successful or not (default 5/min).
+    - **Operator API** — every other `/api/admin/**` request, any method
+      (default 120/min). CORS preflight requests are never throttled.
 
     When a limit is exceeded the endpoint responds `429` with
     `application/problem+json` and a `Retry-After` header (see the `RateLimited`
@@ -136,7 +140,12 @@ tags:
   - name: Waitlist
     description: Public landing-page waitlist (double opt-in)
   - name: Admin
-    description: Operator-only endpoints (X-Admin-Token, no JWT) for invites and waitlist conversion
+    description: |
+      Operator-only endpoints behind individual admin accounts: two-step sign-in
+      (password, then authenticator code), 15-minute bearer tokens, rotating
+      refresh tokens with an 8-hour session cap, admin account management and an
+      append-only audit log. Every mutation needs a `reason`. A throttled admin
+      response carries no CORS grant, so a browser panel cannot read the `429`.
 
 security:
   - bearerAuth: []
@@ -1368,7 +1377,180 @@ paths:
                 type: string
                 enum: [no-store]
 
-  # ─── Admin (operator, X-Admin-Token) ─────────────────────────────────
+  # ─── Admin (operator, adminBearer) ───────────────────────────────────
+  /api/admin/auth/login:
+    post:
+      operationId: adminLogin
+      tags: [Admin]
+      summary: Admin sign-in, step 1 (password)
+      description: |
+        Checks the email and password. A correct password never yields a session;
+        it returns a short-lived (5 minute) `challengeToken` and a `status` that
+        says what to do next: `PASSWORD_CHANGE_REQUIRED` (call
+        `/api/admin/auth/change-password` with the challenge),
+        `TOTP_ENROLLMENT_REQUIRED` (the response also carries `otpauthUri` and
+        `totpSecret`, shown once; enroll, then call `/api/admin/auth/totp`) or
+        `TOTP_REQUIRED` (call `/api/admin/auth/totp`).
+
+        Every failure (unknown email, wrong password, disabled or locked
+        account) returns the same `401` body. Five failures in 15 minutes lock
+        the account for 30 minutes.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminLoginRequest'
+      responses:
+        '200':
+          description: Password accepted; continue with the returned challenge
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum: [no-store]
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminLoginResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /api/admin/auth/totp:
+    post:
+      operationId: adminVerifyTotp
+      tags: [Admin]
+      summary: Admin sign-in, step 2 (authenticator code)
+      description: |
+        Exchanges a challenge and a 6-digit authenticator code for a session.
+        For `TOTP_ENROLLMENT_REQUIRED` the code also confirms the new
+        authenticator. Each code works once; a replayed code is refused and
+        counts as a failure.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminTotpRequest'
+      responses:
+        '200':
+          description: Session issued
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum: [no-store]
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSessionResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /api/admin/auth/refresh:
+    post:
+      operationId: adminRefresh
+      tags: [Admin]
+      summary: Rotate the admin refresh token
+      description: |
+        Returns a new access token and a new refresh token; the presented refresh
+        token is consumed. The session still ends 8 hours after sign-in. Presenting
+        an already-consumed token revokes the whole session; parallel refreshes
+        with the same token count as reuse, so clients must serialize refreshes.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminRefreshRequest'
+      responses:
+        '200':
+          description: Tokens rotated
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum: [no-store]
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSessionResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /api/admin/auth/logout:
+    post:
+      operationId: adminLogout
+      tags: [Admin]
+      summary: End the current admin session
+      description: Revokes the session of the presented access token and its refresh tokens.
+      security:
+        - adminBearer: []
+      responses:
+        '204':
+          description: Session revoked
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /api/admin/auth/change-password:
+    post:
+      operationId: adminChangePassword
+      tags: [Admin]
+      summary: Change the admin password
+      description: |
+        Two modes. **Forced** (the temporary-password exchange): send the
+        `challengeToken` from a `PASSWORD_CHANGE_REQUIRED` login; the response is
+        the next challenge. **Self-service**: omit `challengeToken` and send a
+        valid admin access token; the response is `204` and every session of the
+        admin, including the current one, is revoked. The new password must be at
+        least 12 characters and at most 72 UTF-8 bytes.
+      security:
+        - {}
+        - adminBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminChangePasswordRequest'
+      responses:
+        '200':
+          description: Forced mode; continue with the returned challenge
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum: [no-store]
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminLoginResponse'
+        '204':
+          description: Self-service mode; password changed and sessions revoked
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
   /api/admin/invites:
     post:
       operationId: issueInvite
@@ -1376,11 +1558,12 @@ paths:
       summary: Issue an invite code
       description: |
         Mints a single-use invite code and returns it **once**. Only a SHA-256
-        hash is stored. Omit `referrerUserId` (or send an empty body object) for an
-        operator/bootstrap code. Codes with a referrer record who referred the new
-        user when the code is used to register.
+        hash is stored. Omit `referrerUserId` for an operator/bootstrap code. Codes
+        with a referrer record who referred the new user when the code is used to
+        register. The mandatory `reason` is stored in the audit log
+        (`INVITE_ISSUED`) in the same transaction.
       security:
-        - adminToken: []
+        - adminBearer: []
       requestBody:
         required: true
         content:
@@ -1395,7 +1578,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/IssueInviteResponse'
         '400':
-          description: Unknown `referrerUserId`, or malformed body
+          description: Unknown `referrerUserId`, missing `reason`, or malformed body
           content:
             application/problem+json:
               schema:
@@ -1410,9 +1593,9 @@ paths:
       operationId: listWaitlist
       tags: [Admin]
       summary: List waitlist entries by status
-      description: Ordered by `confirmedAt` ascending, then `createdAt` ascending.
+      description: Ordered by `confirmedAt` ascending, then `createdAt` ascending. Reads are not audited.
       security:
-        - adminToken: []
+        - adminBearer: []
       parameters:
         - name: status
           in: query
@@ -1460,9 +1643,10 @@ paths:
         `app.waitlist.invite-send-timeout-ms`). The raw code is also returned once
         so the operator can hand-deliver it. If the email fails, the whole
         conversion is rolled back and the entry stays `CONFIRMED`, so the call can
-        be retried.
+        be retried. The mandatory `reason` is stored in the audit log
+        (`WAITLIST_CONVERTED`) in the same transaction.
       security:
-        - adminToken: []
+        - adminBearer: []
       parameters:
         - name: id
           in: path
@@ -1471,6 +1655,12 @@ paths:
           schema:
             type: string
             format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConvertWaitlistRequest'
       responses:
         '201':
           description: Entry converted; invite emailed
@@ -1479,7 +1669,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ConvertWaitlistResponse'
         '400':
-          description: Malformed entry ID
+          description: Malformed entry ID, or missing `reason`
           content:
             application/problem+json:
               schema:
@@ -1521,6 +1711,346 @@ paths:
                     detail: Invite email could not be delivered
                     code: WAITLIST_INVITE_DELIVERY_FAILED
 
+  /api/admin/admins:
+    get:
+      operationId: listAdmins
+      tags: [Admin]
+      summary: List admin accounts
+      description: Never returns password hashes, authenticator secrets, challenges or tokens.
+      security:
+        - adminBearer: []
+      responses:
+        '200':
+          description: All admin accounts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdminSummary'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+    post:
+      operationId: createAdmin
+      tags: [Admin]
+      summary: Create an admin account
+      description: |
+        Creates an enabled admin with the operator-chosen temporary password. The
+        new admin must change it at first sign-in and enroll an authenticator.
+        Deliver the temporary password out of band. Audited as `ADMIN_CREATED`.
+      security:
+        - adminBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAdminRequest'
+      responses:
+        '201':
+          description: Admin created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSummary'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '409':
+          $ref: '#/components/responses/AdminConflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /api/admin/admins/{id}/disable:
+    post:
+      operationId: disableAdmin
+      tags: [Admin]
+      summary: Disable an admin account
+      description: |
+        Disables the account and revokes its sessions. An admin cannot disable
+        themselves (`SELF_ACTION_NOT_ALLOWED`) and the last active admin cannot be
+        disabled (`LAST_ACTIVE_ADMIN`). Audited as `ADMIN_DISABLED`.
+      security:
+        - adminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/adminId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminActionRequest'
+      responses:
+        '200':
+          description: Admin disabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSummary'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '404':
+          $ref: '#/components/responses/AdminNotFound'
+        '409':
+          $ref: '#/components/responses/AdminConflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /api/admin/admins/{id}/enable:
+    post:
+      operationId: enableAdmin
+      tags: [Admin]
+      summary: Re-enable a disabled admin account
+      description: |
+        Re-enables the account. An admin cannot act on themselves
+        (`SELF_ACTION_NOT_ALLOWED`); an already enabled account is
+        `ADMIN_STATE_UNCHANGED`. Audited as `ADMIN_ENABLED`.
+      security:
+        - adminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/adminId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminActionRequest'
+      responses:
+        '200':
+          description: Admin enabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSummary'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '404':
+          $ref: '#/components/responses/AdminNotFound'
+        '409':
+          $ref: '#/components/responses/AdminConflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /api/admin/admins/{id}/reset-totp:
+    post:
+      operationId: resetAdminTotp
+      tags: [Admin]
+      summary: Clear another admin's authenticator
+      description: |
+        Clears the authenticator and revokes the target's sessions; they enroll a
+        new one at next sign-in. An admin cannot act on themselves
+        (`SELF_ACTION_NOT_ALLOWED`). Audited as `ADMIN_TOTP_RESET`.
+      security:
+        - adminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/adminId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminActionRequest'
+      responses:
+        '200':
+          description: Authenticator cleared
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSummary'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '404':
+          $ref: '#/components/responses/AdminNotFound'
+        '409':
+          $ref: '#/components/responses/AdminConflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /api/admin/admins/{id}/reset-password:
+    post:
+      operationId: resetAdminPassword
+      tags: [Admin]
+      summary: Set a new temporary password for another admin
+      description: |
+        Sets the operator-chosen temporary password, forces a change at next
+        sign-in and revokes the target's sessions. A lockout is left alone (use
+        unlock). An admin cannot act on themselves (`SELF_ACTION_NOT_ALLOWED`).
+        Audited as `ADMIN_PASSWORD_RESET`.
+      security:
+        - adminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/adminId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetAdminPasswordRequest'
+      responses:
+        '200':
+          description: Password reset
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSummary'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '404':
+          $ref: '#/components/responses/AdminNotFound'
+        '409':
+          $ref: '#/components/responses/AdminConflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /api/admin/admins/{id}/unlock:
+    post:
+      operationId: unlockAdmin
+      tags: [Admin]
+      summary: Clear another admin's lockout
+      description: |
+        Clears the failure counters and lock. An admin cannot act on themselves
+        (`SELF_ACTION_NOT_ALLOWED`). Audited as `ADMIN_UNLOCKED`.
+      security:
+        - adminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/adminId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminActionRequest'
+      responses:
+        '200':
+          description: Lockout cleared
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSummary'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '404':
+          $ref: '#/components/responses/AdminNotFound'
+        '409':
+          $ref: '#/components/responses/AdminConflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /api/admin/audit:
+    get:
+      operationId: listAuditLog
+      tags: [Admin]
+      summary: List the admin audit log
+      description: |
+        Newest first, ordered by row id descending, filtered with AND. Any signed-in
+        admin may read; reading is not itself audited. Page with `nextCursor`
+        (null on the last page). A tampered or malformed `cursor`, an unknown
+        `action` or `outcome`, an empty or unparseable `from` or `to`, or `from`
+        after `to` is `400`.
+      security:
+        - adminBearer: []
+      parameters:
+        - name: actor
+          in: query
+          description: Admin that performed the action
+          schema:
+            type: string
+            format: uuid
+        - name: action
+          in: query
+          description: Audit action name
+          schema:
+            type: string
+            enum:
+              - ADMIN_LOGIN_SUCCESS
+              - ADMIN_LOGIN_FAILED
+              - ADMIN_ACCOUNT_LOCKED
+              - ADMIN_TOTP_FAILED
+              - ADMIN_TOTP_ENROLLED
+              - ADMIN_PASSWORD_CHANGED
+              - ADMIN_LOGOUT
+              - ADMIN_REFRESH_REUSE_DETECTED
+              - ADMIN_BOOTSTRAP_CREATED
+              - ADMIN_TOTP_RESET_ENV
+              - ADMIN_CREATED
+              - ADMIN_DISABLED
+              - ADMIN_ENABLED
+              - ADMIN_TOTP_RESET
+              - ADMIN_PASSWORD_RESET
+              - ADMIN_UNLOCKED
+              - INVITE_ISSUED
+              - WAITLIST_CONVERTED
+        - name: targetType
+          in: query
+          description: Exact match on the affected object type
+          schema:
+            type: string
+        - name: targetId
+          in: query
+          description: Exact match on the affected object id
+          schema:
+            type: string
+        - name: outcome
+          in: query
+          schema:
+            type: string
+            enum: [SUCCESS, FAILURE]
+        - name: from
+          in: query
+          description: ISO-8601 instant, inclusive lower bound on `occurredAt`
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: ISO-8601 instant, exclusive upper bound on `occurredAt`
+          schema:
+            type: string
+            format: date-time
+        - name: limit
+          in: query
+          description: Page size, clamped to 1–200
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 200
+        - name: cursor
+          in: query
+          description: Opaque `nextCursor` of the previous page
+          schema:
+            type: string
+      responses:
+        '200':
+          description: One page of audit rows
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditPage'
+        '400':
+          description: Invalid filter, bound or cursor
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
 # ─── Components ──────────────────────────────────────────────────────────
 components:
   securitySchemes:
@@ -1529,16 +2059,26 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: HS512-signed access token from `/api/auth/login` (or `/api/auth/refresh`)
-    adminToken:
-      type: apiKey
-      in: header
-      name: X-Admin-Token
+    adminBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
       description: |
-        Operator shared secret (`app.invite.admin-token`, at least 32 characters)
-        for `/api/admin/**`. Compared in constant time. If unset, every operator
-        request is denied.
+        Admin access token (HS512, 15 minutes) issued by `/api/admin/auth/totp`
+        or `/api/admin/auth/refresh`. It is signed with a different key and has a
+        different issuer and audience than the user token, so it is never
+        interchangeable with `bearerAuth` in either direction.
 
   parameters:
+    adminId:
+      name: id
+      in: path
+      required: true
+      description: Admin account ID
+      schema:
+        type: string
+        format: uuid
+
     targetUserId:
       name: targetUserId
       in: path
@@ -1618,8 +2158,11 @@ components:
 
     AdminUnauthorized:
       description: |
-        Missing or wrong `X-Admin-Token`, or no admin token configured. The body
-        is the same in every case and never says which one applied.
+        Missing, invalid or expired admin token, a token for a disabled admin or a
+        revoked session, or failed credentials (wrong password or code, locked
+        account). The body is the same in every case and never says which one
+        applied. The retired `X-Admin-Token` header is no longer recognized and
+        gets this response.
       content:
         application/problem+json:
           schema:
@@ -1629,10 +2172,33 @@ components:
             status: 401
             detail: Not authorized
 
+    AdminNotFound:
+      description: Admin account not found
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+
+    AdminConflict:
+      description: |
+        Business rule refused the action; nothing changed and nothing was audited.
+        `code` is one of `SELF_ACTION_NOT_ALLOWED`, `LAST_ACTIVE_ADMIN`,
+        `ADMIN_EMAIL_EXISTS`, `ADMIN_STATE_UNCHANGED`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/CodedProblemDetail'
+          example:
+            title: Conflict
+            status: 409
+            detail: The last active admin cannot be disabled
+            code: LAST_ACTIVE_ADMIN
+
     RateLimited:
       description: |
         Per-IP rate limit exceeded for this endpoint's bucket (auth, waitlist
-        join, or operator). Includes a `Retry-After` header (seconds) plus
+        join, operator auth, or operator API). On `/api/admin` routes the
+        response carries no CORS grant, so a browser panel cannot read it. Includes a `Retry-After` header (seconds) plus
         `X-RateLimit-Remaining` and `X-RateLimit-Reset` headers. Successful
         responses in these buckets also carry `X-RateLimit-Remaining` and
         `X-RateLimit-Reset`.
@@ -1722,7 +2288,9 @@ components:
         RFC 7807 Problem Detail with an additional machine-readable `code`
         for precise client handling. Codes: `EMAIL_NOT_VERIFIED`,
         `INVALID_CURRENT_PASSWORD`, `UNDER_MINIMUM_AGE`, `INVITE_REQUIRED`,
-        `WAITLIST_ENTRY_NOT_CONVERTIBLE`, `WAITLIST_INVITE_DELIVERY_FAILED`.
+        `WAITLIST_ENTRY_NOT_CONVERTIBLE`, `WAITLIST_INVITE_DELIVERY_FAILED`, and for admin
+        management `SELF_ACTION_NOT_ALLOWED`, `LAST_ACTIVE_ADMIN`, `ADMIN_EMAIL_EXISTS`,
+        `ADMIN_STATE_UNCHANGED`.
       allOf:
         - $ref: '#/components/schemas/ProblemDetail'
         - type: object
@@ -2566,11 +3134,17 @@ components:
     # ── Invites ───────────────────────────────────────────────────────
     IssueInviteRequest:
       type: object
+      required: [reason]
       properties:
         referrerUserId:
           type: string
           format: uuid
           description: Existing user to credit as referrer; omit for an operator/bootstrap code
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Operator justification, stored trimmed in the audit log
 
     IssueInviteResponse:
       type: object
@@ -2579,6 +3153,220 @@ components:
         code:
           type: string
           description: Raw single-use invite code (URL-safe Base64), returned only once
+
+    # ── Admin identity ────────────────────────────────────────────────
+    AdminLoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          maxLength: 255
+        password:
+          type: string
+          format: password
+          maxLength: 1024
+
+    AdminLoginStatus:
+      type: string
+      description: What the caller must do next after a correct password
+      enum: [PASSWORD_CHANGE_REQUIRED, TOTP_ENROLLMENT_REQUIRED, TOTP_REQUIRED]
+
+    AdminLoginResponse:
+      type: object
+      required: [status, challengeToken]
+      properties:
+        status:
+          $ref: '#/components/schemas/AdminLoginStatus'
+        challengeToken:
+          type: string
+          description: Short-lived (5 minute) challenge; not usable as an access token
+        otpauthUri:
+          type: string
+          description: Enrollment URI for an authenticator app; present only for `TOTP_ENROLLMENT_REQUIRED`, shown once
+        totpSecret:
+          type: string
+          description: Base32 authenticator secret; present only for `TOTP_ENROLLMENT_REQUIRED`, shown once
+
+    AdminTotpRequest:
+      type: object
+      required: [challengeToken, code]
+      properties:
+        challengeToken:
+          type: string
+          maxLength: 4096
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+          description: Six-digit authenticator code; each code works once
+
+    AdminSessionResponse:
+      type: object
+      required: [accessToken, tokenType, accessTokenExpiresAt, refreshToken, sessionExpiresAt]
+      properties:
+        accessToken:
+          type: string
+          description: Admin bearer token, valid 15 minutes (never longer than the session)
+        tokenType:
+          type: string
+          enum: [Bearer]
+        accessTokenExpiresAt:
+          type: string
+          format: date-time
+        refreshToken:
+          type: string
+          description: Single-use refresh token, returned in the body exactly once per rotation
+        sessionExpiresAt:
+          type: string
+          format: date-time
+          description: Absolute session end, 8 hours after sign-in; refreshing does not extend it
+
+    AdminRefreshRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+          maxLength: 256
+
+    AdminChangePasswordRequest:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        challengeToken:
+          type: string
+          maxLength: 4096
+          description: Present for the forced mode (temporary password); omit for self-service with a bearer token
+        currentPassword:
+          type: string
+          format: password
+          maxLength: 1024
+        newPassword:
+          type: string
+          format: password
+          maxLength: 1024
+          description: At least 12 characters and at most 72 UTF-8 bytes
+
+    AdminSummary:
+      type: object
+      required: [id, email, enabled, mustChangePassword, totpEnrolled, locked, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        enabled:
+          type: boolean
+        mustChangePassword:
+          type: boolean
+        totpEnrolled:
+          type: boolean
+        locked:
+          type: boolean
+        lockedUntil:
+          type: [string, 'null']
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+
+    CreateAdminRequest:
+      type: object
+      required: [email, temporaryPassword, reason]
+      properties:
+        email:
+          type: string
+          maxLength: 255
+        temporaryPassword:
+          type: string
+          format: password
+          maxLength: 1024
+          description: At least 12 characters and at most 72 UTF-8 bytes; must be changed at first sign-in
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+
+    ResetAdminPasswordRequest:
+      type: object
+      required: [temporaryPassword, reason]
+      properties:
+        temporaryPassword:
+          type: string
+          format: password
+          maxLength: 1024
+          description: At least 12 characters and at most 72 UTF-8 bytes; must be changed at next sign-in
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+
+    AdminActionRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+
+    AuditEntryResponse:
+      type: object
+      required: [id, occurredAt, action, outcome]
+      properties:
+        id:
+          type: integer
+          format: int64
+        occurredAt:
+          type: string
+          format: date-time
+        actorAdminId:
+          type: [string, 'null']
+          format: uuid
+          description: Null for system actions and for sign-in attempts that name no account
+        attemptedEmail:
+          type: [string, 'null']
+        action:
+          type: string
+          description: One of the audit action names listed on the `action` query parameter
+        targetType:
+          type: [string, 'null']
+        targetId:
+          type: [string, 'null']
+        reason:
+          type: [string, 'null']
+        outcome:
+          type: string
+          enum: [SUCCESS, FAILURE]
+        ip:
+          type: [string, 'null']
+        userAgent:
+          type: [string, 'null']
+        details:
+          type: [string, 'null']
+
+    AuditPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEntryResponse'
+        nextCursor:
+          type: [string, 'null']
+          description: Pass as `cursor` for the next page; null on the last page
+
+    ConvertWaitlistRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Operator justification, stored trimmed in the audit log
 
     # ── Push Notifications (FCM — informational, not a callable API) ────
     PushNotification:
