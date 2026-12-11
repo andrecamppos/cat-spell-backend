@@ -1,5 +1,6 @@
 package com.catspell.api.push
 
+import com.catspell.api.moderation.service.AccountAccessGate
 import com.catspell.api.push.model.DeviceToken
 import com.catspell.api.push.model.DeviceTokenRepository
 import com.catspell.api.push.model.Platform
@@ -23,7 +24,9 @@ class PushNotificationServiceTest {
     private val deviceTokenRepository = mockk<DeviceTokenRepository>()
     private val pushSendService = mockk<PushSendService>(relaxed = true)
 
-    private val service = PushNotificationService(presenceRegistry, deviceTokenRepository, pushSendService)
+    private val accountAccessGate = mockk<AccountAccessGate>().also { every { it.isRestricted(any()) } returns false }
+
+    private val service = PushNotificationService(presenceRegistry, deviceTokenRepository, pushSendService, accountAccessGate)
 
     private fun token(userId: UUID, value: String): DeviceToken =
         DeviceToken(userId = userId, deviceId = "dev-$value", token = value, platform = Platform.ANDROID)
@@ -164,5 +167,57 @@ class PushNotificationServiceTest {
         service.notifyMessage(recipient, conversationId, UUID.randomUUID(), UUID.randomUUID(), "Alice", "hi")
 
         verify(exactly = 0) { pushSendService.send(any(), any()) }
+    }
+
+    @Test
+    fun `notifyMessage with restricted recipient sends nothing and performs no presence or device lookup`() {
+        val recipient = UUID.randomUUID()
+        every { accountAccessGate.isRestricted(recipient) } returns true
+
+        service.notifyMessage(recipient, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "Alice", "hi")
+
+        verify(exactly = 0) { presenceRegistry.isOnline(any()) }
+        verify(exactly = 0) { presenceRegistry.isViewingConversation(any(), any()) }
+        verify(exactly = 0) { deviceTokenRepository.findAllByUserIdAndActiveTrue(any()) }
+        verify(exactly = 0) { pushSendService.send(any(), any()) }
+    }
+
+    @Test
+    fun `notifyMessage with restricted sender and healthy recipient sends nothing`() {
+        val recipient = UUID.randomUUID()
+        val sender = UUID.randomUUID()
+        every { accountAccessGate.isRestricted(sender) } returns true
+
+        service.notifyMessage(recipient, UUID.randomUUID(), UUID.randomUUID(), sender, "Alice", "hi")
+
+        verify(exactly = 0) { presenceRegistry.isOnline(any()) }
+        verify(exactly = 0) { deviceTokenRepository.findAllByUserIdAndActiveTrue(any()) }
+        verify(exactly = 0) { pushSendService.send(any(), any()) }
+    }
+
+    @Test
+    fun `notifyMatch with one restricted participant sends nothing to either user`() {
+        val healthy = UUID.randomUUID()
+        val restricted = UUID.randomUUID()
+        every { accountAccessGate.isRestricted(restricted) } returns true
+
+        service.notifyMatch(listOf(healthy, restricted), UUID.randomUUID())
+
+        verify(exactly = 0) { presenceRegistry.isOnline(any()) }
+        verify(exactly = 0) { deviceTokenRepository.findAllByUserIdAndActiveTrue(any()) }
+        verify(exactly = 0) { pushSendService.send(any(), any()) }
+    }
+
+    @Test
+    fun `notifyMatch with no restricted participant still pushes the offline user`() {
+        val offline = UUID.randomUUID()
+        val other = UUID.randomUUID()
+        every { presenceRegistry.isOnline(offline) } returns false
+        every { presenceRegistry.isOnline(other) } returns true
+        every { deviceTokenRepository.findAllByUserIdAndActiveTrue(offline) } returns listOf(token(offline, "off-tok"))
+
+        service.notifyMatch(listOf(offline, other), UUID.randomUUID())
+
+        verify(exactly = 1) { pushSendService.send("off-tok", any()) }
     }
 }
