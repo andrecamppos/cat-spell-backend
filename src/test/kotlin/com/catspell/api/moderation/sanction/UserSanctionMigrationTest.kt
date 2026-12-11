@@ -2,6 +2,7 @@ package com.catspell.api.moderation.sanction
 
 import com.catspell.api.BaseIntegrationTest
 import com.catspell.api.moderation.model.UserSanctionRepository
+import com.catspell.api.moderation.service.BannedEmailService
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -20,6 +21,9 @@ import java.sql.Timestamp
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Proves the V27 schema (SANC-05, SANC-06, D-06, D-07): boots with Flyway ENABLED and Hibernate ddl-auto=validate so the
@@ -43,6 +47,9 @@ class UserSanctionMigrationTest {
 
     @Autowired
     private lateinit var userSanctionRepository: UserSanctionRepository
+
+    @Autowired
+    private lateinit var bannedEmailService: BannedEmailService
 
     companion object {
         private const val MIGRATION_DB = "user_sanction_migration_test"
@@ -219,6 +226,68 @@ class UserSanctionMigrationTest {
             userSanctionRepository.findOpenByUserIds(listOf(boundaryUser), now.minusMillis(1)).isNotEmpty(),
             "one instant before ends_at the same row is still open"
         )
+    }
+
+    @Test
+    fun `banned_emails has email_hash as primary key and no foreign keys`() {
+        val pkColumns = jdbcTemplate.queryForList(
+            """
+            SELECT kcu.column_name FROM information_schema.table_constraints tc
+            JOIN information_schema.key_column_usage kcu
+              ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
+            WHERE tc.table_name = 'banned_emails' AND tc.constraint_type = 'PRIMARY KEY'
+            """.trimIndent(),
+            String::class.java
+        )
+        assertEquals(listOf("email_hash"), pkColumns)
+
+        val foreignKeys = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM information_schema.table_constraints " +
+                "WHERE table_name = 'banned_emails' AND constraint_type = 'FOREIGN KEY'",
+            Int::class.java
+        )
+        assertEquals(0, foreignKeys, "banned_emails must have no foreign keys (D-06)")
+    }
+
+    @Test
+    fun `a banned_emails row survives deleting the user row it names`() {
+        val user = insertUser()
+        val email = "survivor-${UUID.randomUUID()}@example.com"
+        bannedEmailService.deny(email, user, UUID.randomUUID())
+        assertTrue(bannedEmailService.isDenied(email))
+
+        jdbcTemplate.update("DELETE FROM users WHERE id = ?", user)
+
+        assertTrue(bannedEmailService.isDenied(email), "the denylist row must outlive the user row")
+        val plaintext = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM banned_emails WHERE email_hash = ?", Int::class.java, email
+        )
+        assertEquals(0, plaintext, "the raw address must never be the stored key")
+    }
+
+    @Test
+    fun `two concurrent deny calls for one address both succeed and leave exactly one row`() {
+        val email = "race-${UUID.randomUUID()}@example.com"
+        val hash = bannedEmailService.hash(email)
+        val start = CountDownLatch(1)
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            val futures = (1..2).map {
+                pool.submit {
+                    start.await()
+                    bannedEmailService.deny(email, UUID.randomUUID(), UUID.randomUUID())
+                }
+            }
+            start.countDown()
+            futures.forEach { it.get(30, TimeUnit.SECONDS) }
+        } finally {
+            pool.shutdownNow()
+        }
+
+        val rows = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM banned_emails WHERE email_hash = ?", Int::class.java, hash
+        )
+        assertEquals(1, rows, "ON CONFLICT DO NOTHING must leave exactly one row")
     }
 
     @Test
