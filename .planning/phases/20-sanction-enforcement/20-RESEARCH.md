@@ -486,16 +486,17 @@ fun ban(userId: UUID, adminId: UUID, reasonCode: SanctionReasonCode, reasonText:
 | A10 | Reason-code vocabulary: `HARASSMENT, SPAM, FAKE_PROFILE, INAPPROPRIATE_CONTENT, TERMS_VIOLATION, OTHER` (the `ReportCategory` values plus `TERMS_VIOLATION`), stored as `VARCHAR(32)` with Kotlin enum validation and no DB CHECK | V27 | Phase 21 may want more codes; a CHECK would force a migration |
 | A11 | Production runs one instance (so post-commit eviction is immediate); the 60 s TTL is the only cross-instance bound | Pattern 2 | Multi-instance: sanction visible within 60 s, STOMP close only reaches sessions on the committing instance |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **D-01 "logout stays open" has no route to exempt.**
-   - What we know: no user logout endpoint exists (only admin logout in `AdminSessionController`); the nearest equivalents are `DELETE /api/devices/{deviceId}` and the client simply discarding tokens.
-   - What's unclear: whether the owner wants a user `POST /api/auth/logout` added (out of this phase's scope list) or `DELETE /api/devices/{deviceId}` exempted.
-   - Recommendation: keep the gate's exempt list as one named constant, empty now; document that logout is client-side token discard; plan nothing else. Confirm in plan-check.
-2. **Sanction check vs `EMAIL_NOT_VERIFIED` order in login** (A5). Recommend sanction first.
-3. **Does lifting a ban remove the denylist row?** (A3). Recommend yes, keyed by `source_sanction_id`.
-4. **Suppressed-message handling for suspensions** (A1). Recommend follow existing block semantics.
-5. **Banned user changing email through the public `confirm-email-change`** (Pitfall 10). Recommend deny the new normalized email when the account has an active ban.
+Resolution status: every question below is RESOLVED in the sense that the phase plans adopted the researcher's recommendation as a documented plan default and built it into a task with a test. These are plan defaults, not user-confirmed decisions: each is also listed under "Flagged assumptions" in the plan that implements it and in the Assumptions Log above, so the owner can still override any of them before or after execution. None contradicts a locked decision (D-01..D-10).
+
+1. **D-01 "logout stays open" has no route to exempt.** (RESOLVED, assumption A4, plan 20-03)
+   - What we know: no user logout endpoint exists (only admin logout in `AdminSessionController`; re-checked with a search of `src/main` for "logout": every hit is under `admin/`); the nearest equivalents are `DELETE /api/devices/{deviceId}` and the client simply discarding tokens.
+   - Resolution (plan default): the D-01 logout exemption list is EMPTY, because there is no user logout route to exempt. It is one named constant, `JwtAuthenticationFilter.SANCTION_EXEMPT_PATH_PREFIXES = emptyList()`, which 20-03 Task 3 declares and asserts empty in `SanctionAccessTokenIntegrationTest` case (g), so adding an exemption later forces a conscious test change. Logout is client-side token discard. `DELETE /api/devices/{deviceId}` stays gated (403). No user logout endpoint is added (out of this phase's scope list). Consequence flagged for the owner: the app's device-unregister call returns 403 for a sanctioned user.
+2. **Sanction check vs `EMAIL_NOT_VERIFIED` order in login** (A5). RESOLVED (plan default, plan 20-03 Task 1): the sanction check runs right after the password match and before `EMAIL_NOT_VERIFIED`; case (d) asserts it. Both orders are enumeration-safe because the password must already be correct.
+3. **Does lifting a ban remove the denylist row?** (A3). RESOLVED (plan default, plan 20-02 Task 2): yes, `SanctionService.lift` calls `BannedEmailService.releaseForSanction` keyed by `source_sanction_id`; case (d) asserts it. If the owner wants permanent email bans even after a lift, drop that call.
+4. **Suppressed-message handling for suspensions** (A1). RESOLVED (plan default, plan 20-06): follow the existing block semantics; undelivered messages from a restricted sender are marked delivered and never pushed as a reconnect preview, and stay in history.
+5. **Banned user changing email through the public `confirm-email-change`** (Pitfall 10). RESOLVED (plan default, plan 20-03 Task 2): when the account has an active ban, `confirmEmailChange` denies the new normalized email under the same source sanction id; the swap itself is not blocked; case (m) asserts it.
 
 ## Environment Availability
 
