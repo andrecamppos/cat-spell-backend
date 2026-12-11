@@ -4,12 +4,11 @@ milestone: v2.3
 milestone_name: Admin Moderation
 current_phase: 20
 current_phase_name: Sanction Enforcement
-status: planning
+status: "Phase 19 shipped — PR #22"
 stopped_at: Phase 19 complete, ready to plan Phase 20
-last_updated: "2026-12-11T11:59:22.861Z"
+last_updated: "2026-12-11T14:53:58.417Z"
 last_activity: 2026-12-11
-last_activity_desc: Phase 19 complete, transitioned to Phase 20
-state_head: 61f2a144ab7fd3b4bf527ec23400a4f8c7d61974
+state_head: 21911bc3e797e63b0393546c288a7200d5fbb996
 progress:
   total_phases: 5
   completed_phases: 1
@@ -31,8 +30,8 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 
 Phase: 20 — Sanction Enforcement
 Plan: Not started
-Status: Ready to plan
-Last activity: 2026-12-11 — Phase 19 complete, transitioned to Phase 20
+Status: Phase 19 shipped — PR #22
+Last activity: 2026-12-11
 
 Progress: [░░░░░░░░░░] 4%
 
