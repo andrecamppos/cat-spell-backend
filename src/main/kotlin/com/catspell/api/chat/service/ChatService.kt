@@ -9,7 +9,7 @@ import com.catspell.api.match.model.Match
 import com.catspell.api.match.model.MatchCatSummary
 import com.catspell.api.match.model.MatchRepository
 import com.catspell.api.match.model.MatchUserSummary
-import com.catspell.api.moderation.service.BlockService
+import com.catspell.api.moderation.service.InteractionPolicy
 import com.catspell.api.profile.model.UserPhotoRepository
 import com.catspell.api.profile.model.UserProfileRepository
 import com.catspell.api.push.event.MessageSentEvent
@@ -33,7 +33,7 @@ class ChatService(
     private val catProfileRepository: CatProfileRepository,
     private val catPhotoRepository: CatPhotoRepository,
     private val messagingTemplate: SimpMessagingTemplate,
-    private val blockService: BlockService,
+    private val interactionPolicy: InteractionPolicy,
     private val eventPublisher: ApplicationEventPublisher
 ) {
 
@@ -61,10 +61,10 @@ class ChatService(
             else -> throw IllegalArgumentException("Either conversationId or matchId must be provided")
         }
 
-        // Enforce block + ended-match lock on BOTH entry paths (covered here after conversation
-        // resolution). Both return the pretend-not-exist 404 shape, revealing nothing (D-02/D-03).
+        // Enforce block, sanction and ended-match lock on BOTH entry paths (covered here after conversation
+        // resolution). All return the pretend-not-exist 404 shape, revealing nothing (D-02/D-03, Phase 20 D-05/D-08).
         val otherUserId = getOtherUserId(conversation, senderId)
-        if (blockService.isBlockedEitherWay(senderId, otherUserId)) {
+        if (interactionPolicy.isHidden(senderId, otherUserId)) {
             throw ResourceNotFoundException("Conversation not found")
         }
         if (conversation.match.endedAt != null) {
@@ -130,13 +130,13 @@ class ChatService(
             throw IllegalArgumentException("Not a participant of this conversation")
         }
 
-        // A locked/hidden thread's history is not shown to either party: block + ended-match
+        // A locked/hidden thread's history is not shown to either party: block, sanction and ended-match
         // guards mirror sendMessage, returning the pretend-not-exist 404 shape (D-04).
         val conversation = conversationRepository.findById(conversationId).orElseThrow {
             ResourceNotFoundException("Conversation not found")
         }
         val otherUserId = getOtherUserId(conversation, userId)
-        if (blockService.isBlockedEitherWay(userId, otherUserId)) {
+        if (interactionPolicy.isHidden(userId, otherUserId)) {
             throw ResourceNotFoundException("Conversation not found")
         }
         if (conversation.match.endedAt != null) {
@@ -201,7 +201,12 @@ class ChatService(
 
     @Transactional(readOnly = true)
     fun getConversations(userId: UUID): ConversationListResponse {
-        val conversations = conversationRepository.findConversationsByUserId(userId)
+        val allConversations = conversationRepository.findConversationsByUserId(userId)
+
+        // A suspension leaves the match ACTIVE, so the ended-match filter does not hide it: drop conversations whose
+        // other participant is restricted with one set-based policy call, keeping the original lastMessageAt order (D-05).
+        val restricted = interactionPolicy.restrictedAmong(allConversations.map { getOtherUserId(it, userId) }.toSet())
+        val conversations = allConversations.filter { getOtherUserId(it, userId) !in restricted }
 
         val responses = conversations.map { conv ->
             val otherId = getOtherUserId(conv, userId)
@@ -272,6 +277,10 @@ class ChatService(
      * time (ended match, or a block either way, resolved by one set-based query per D-05) are marked
      * delivered without being pushed.
      *
+     * Suppression rule 3 (here, Phase 20 A1): a restricted recipient gets 0 and nothing is read or written; otherwise
+     * undelivered messages whose SENDER is restricted are marked delivered and never pushed (they stay in history), so a
+     * preview from a sanctioned sender cannot resurface after the sanction ends.
+     *
      * Suppression point 2 (`MatchService.createMatch`, reactivation branch): reactivating an ended
      * match marks every still-undelivered message of its conversation delivered in one UPDATE
      * ([MessageRepository.markAllDeliveredForMatch]) before the match is visible again. This covers a
@@ -301,6 +310,9 @@ class ChatService(
         val conversationIds = participations.mapNotNull { it.conversation.id }
         if (conversationIds.isEmpty()) return 0
 
+        // A restricted recipient receives no previews; rows stay undelivered so nothing is lost (A1).
+        if (interactionPolicy.isRestricted(userId)) return 0
+
         // Resolve hidden BEFORE reading undelivered rows: see the KDoc note above on why this
         // ordering is load-bearing for the reconnect-vs-rematch race (G-18-1 / D-04 / WR-02).
         val hidden = conversationRepository.findHiddenConversationIdsForUser(userId).toSet()
@@ -310,7 +322,10 @@ class ChatService(
         )
         if (undelivered.isEmpty()) return 0
 
-        val (suppressed, visible) = undelivered.partition { it.conversation.id in hidden }
+        val restrictedSenders = interactionPolicy.restrictedAmong(undelivered.mapNotNull { it.sender.id }.toSet())
+        val (suppressed, visible) = undelivered.partition {
+            it.conversation.id in hidden || it.sender.id in restrictedSenders
+        }
 
         suppressed.forEach { it.delivered = true }
         messageRepository.saveAll(suppressed)
