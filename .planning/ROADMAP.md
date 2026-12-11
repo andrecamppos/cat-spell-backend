@@ -138,7 +138,7 @@ Plans:
   4. Banning a user ends their active matches; suspending keeps them dormant and they return when the suspension ends.
   5. A banned email address cannot register a new account.
 
-**Plans**: 3/9 plans executed
+**Plans**: 4/9 plans executed
 
 Plans:
 **Wave 1**
@@ -149,7 +149,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [x] 20-03-PLAN.md — 403 ACCOUNT_* body, login/refresh/register/confirm-email-change enforcement, JWT filter gate
-- [ ] 20-04-PLAN.md — STOMP forced session close (failing-first) and CONNECT/SEND/SUBSCRIBE gating
+- [x] 20-04-PLAN.md — STOMP forced session close (failing-first) and CONNECT/SEND/SUBSCRIBE gating
 - [ ] 20-05-PLAN.md — Feed SQL twin in both UNION branches, profile and swipe pretend-not-exist guards
 - [ ] 20-06-PLAN.md — Chat and match enforcement, conversation/match list filtering, reconnect redelivery suppression
 - [ ] 20-07-PLAN.md — Push suppression for sanctioned users with device tokens retained
@@ -226,7 +226,7 @@ Phases execute in numeric order: 19 → 20 → 21 → 22 → 23
 | 17. Waitlist / Landing-Page API | v2.2 | 9/9 | ✅ Complete | 2026-10-02 |
 | 18. Address tech debt: post-block redelivery + waitlist review warnings | v2.2 | 12/12 | ✅ Complete | 2026-10-05 |
 | 19. Admin Identity & Audit | v2.3 | 16/16 | Complete    | 2026-12-11 |
-| 20. Sanction Enforcement | v2.3 | 3/9 | In Progress | - |
+| 20. Sanction Enforcement | v2.3 | 4/9 | In Progress | - |
 | 21. Admin Actions & User Notices | v2.3 | 0/TBD | Not started | - |
 | 22. Reports Triage | v2.3 | 0/TBD | Not started | - |
 | 23. Photo Review Queue | v2.3 | 0/TBD | Not started | - |
