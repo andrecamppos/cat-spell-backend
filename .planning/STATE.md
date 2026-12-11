@@ -5,16 +5,16 @@ milestone_name: Admin Moderation
 current_phase: 20
 current_phase_name: Sanction Enforcement
 status: executing
-stopped_at: Completed 20-02-PLAN.md
-last_updated: "2026-12-11T16:44:37.253Z"
+stopped_at: Completed 20-03-PLAN.md
+last_updated: "2026-12-11T17:32:53.852Z"
 last_activity: 2026-12-11
 last_activity_desc: Phase 20 execution started
-state_head: 86bdf56627b44d5c1cff432af4f9a06193439e11
+state_head: d296381035a29e3ef685aebe8185b2a26a44b307
 progress:
   total_phases: 5
   completed_phases: 1
   total_plans: 25
-  completed_plans: 18
+  completed_plans: 19
   percent: 20
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 ## Current Position
 
 Phase: 20 (Sanction Enforcement) — EXECUTING
-Plan: 3 of 9
+Plan: 4 of 9
 Status: Ready to execute
 Last activity: 2026-12-11 — Phase 20 execution started
 
@@ -69,6 +69,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 19 P16 | 80 min | 3 tasks | 3 files |
 | Phase 20 P01 | 13 min | 3 tasks | 12 files |
 | Phase 20 P02 | 17 min | 3 tasks | 12 files |
+| Phase 20 P03 | 45 min | 3 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -109,6 +110,9 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 20]: [20-01] banned_emails stores only SHA-256 hex of the WaitlistEmailNormalizer-normalized email; user_sanctions.user_id has no cascade; reason_code is enum-only (no CHECK); active boundary is strict ends_at > :now supplied by the Clock
 - [Phase 20]: 20-02: gate expiry decided at read time from the Clock; strongest-row order is BAN, latest ends_at, newest starts_at, larger id
 - [Phase 20]: 20-02: ban is idempotent (returns existing open BAN); lift clears all open rows and releases the denylist row (A3); InteractionPolicy depends on BlockRepository to avoid a MatchService cycle
+- [Phase 20]: 20-03: 403 body keys title/status/detail/code/reasonCode/suspendedUntil are the client contract; ban omits suspendedUntil; no free-text reason ever exposed
+- [Phase 20]: 20-03: SANCTION_EXEMPT_PATH_PREFIXES is an empty named constant (no user logout endpoint, A4); DELETE /api/devices/{deviceId} is gated
+- [Phase 20]: 20-03: confirm-email-change under an active BAN denies the new address under the same sanction id; suspensions deny nothing
 
 ### Pending Todos
 
@@ -140,8 +144,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-11T16:44:37.018Z
-Stopped at: Completed 20-02-PLAN.md
+Last session: 2026-12-11T17:32:53.591Z
+Stopped at: Completed 20-03-PLAN.md
 Resume file: None
 
 ---
