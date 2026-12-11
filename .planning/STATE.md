@@ -5,16 +5,16 @@ milestone_name: Admin Moderation
 current_phase: 20
 current_phase_name: Sanction Enforcement
 status: executing
-stopped_at: Completed 20-05-PLAN.md
-last_updated: "2026-12-11T17:55:58.289Z"
+stopped_at: Completed 20-06-PLAN.md
+last_updated: "2026-12-11T18:13:12.828Z"
 last_activity: 2026-12-11
 last_activity_desc: Phase 20 execution started
-state_head: 134bbe677de640f0e08584b4dfe162ff22b75ed2
+state_head: 8d2db3bdd8c0bf5180714f78b936194c42afa582
 progress:
   total_phases: 5
   completed_phases: 1
   total_plans: 25
-  completed_plans: 21
+  completed_plans: 22
   percent: 20
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 ## Current Position
 
 Phase: 20 (Sanction Enforcement) — EXECUTING
-Plan: 6 of 9
+Plan: 7 of 9
 Status: Ready to execute
 Last activity: 2026-12-11 — Phase 20 execution started
 
@@ -72,6 +72,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 20 P03 | 45 min | 3 tasks | 7 files |
 | Phase 20 P04 | 14 min | 2 tasks | 10 files |
 | Phase 20 P05 | 14 min | 2 tasks | 4 files |
+| Phase 20 P06 | 16 min | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -117,6 +118,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 20]: 20-03: confirm-email-change under an active BAN denies the new address under the same sanction id; suspensions deny nothing
 - [Phase 20]: A8 confirmed: raw WebSocketSession.close from the committing thread ends the STOMP session; restricted STOMP frames are dropped by returning null from preSend, never by throwing
 - [Phase 20]: 20-05: feed filters sanctioned candidates in SQL in both UNION branches with Clock-fed :now (strict ends_at > now); requester not filtered in SQL
+- [Phase 20]: [20-06] ChatService swaps BlockService for InteractionPolicy keeping 404 texts; lists filter restricted peers via one restrictedAmong call preserving order; redelivery returns 0 for restricted recipient and marks restricted senders' messages delivered (A1)
 
 ### Pending Todos
 
@@ -148,8 +150,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-11T17:55:58.017Z
-Stopped at: Completed 20-05-PLAN.md
+Last session: 2026-12-11T18:13:12.562Z
+Stopped at: Completed 20-06-PLAN.md
 Resume file: None
 
 ---
