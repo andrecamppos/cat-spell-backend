@@ -1,6 +1,7 @@
 package com.catspell.api.push
 
 import com.catspell.api.push.presence.PresenceRegistry
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -100,5 +101,43 @@ class PresenceRegistryTest {
         registry.addSubscription("s2", "sub-9", "/topic/chat/$conversationId")
 
         assertTrue(registry.isViewingConversation(user, conversationId))
+    }
+
+    @Test
+    fun `sessionIdsOf is empty for an unknown user`() {
+        assertEquals(emptySet<String>(), registry.sessionIdsOf(UUID.randomUUID()))
+    }
+
+    @Test
+    fun `sessionIdsOf returns every session id of the user and none of another users`() {
+        val user = UUID.randomUUID()
+        registry.addSession(user, "s1")
+        registry.addSession(user, "s2")
+        registry.addSession(UUID.randomUUID(), "other")
+
+        assertEquals(setOf("s1", "s2"), registry.sessionIdsOf(user))
+    }
+
+    @Test
+    fun `sessionIdsOf returns a copy that does not write through to the registry`() {
+        val user = UUID.randomUUID()
+        registry.addSession(user, "s1")
+
+        @Suppress("UNCHECKED_CAST")
+        (registry.sessionIdsOf(user) as? MutableSet<String>)?.clear()
+
+        assertEquals(setOf("s1"), registry.sessionIdsOf(user))
+        assertTrue(registry.isOnline(user))
+    }
+
+    @Test
+    fun `sessionIdsOf drops a session id after removeSession`() {
+        val user = UUID.randomUUID()
+        registry.addSession(user, "s1")
+        registry.addSession(user, "s2")
+
+        registry.removeSession("s1")
+
+        assertEquals(setOf("s2"), registry.sessionIdsOf(user))
     }
 }

@@ -48,6 +48,12 @@ class PresenceRegistry {
         }
     }
 
+    /** A copy of the user's live session ids (empty when none); safe to iterate while sessions come and go. */
+    fun sessionIdsOf(userId: UUID): Set<String> {
+        val sessions = sessionsByUser[userId] ?: return emptySet()
+        return synchronized(sessions) { HashSet(sessions) }
+    }
+
     fun isOnline(userId: UUID): Boolean =
         sessionsByUser[userId]?.isNotEmpty() ?: false
 
