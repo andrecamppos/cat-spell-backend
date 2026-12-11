@@ -28,17 +28,24 @@ cp .env.example .env
 | `RESEND_TIMEOUT_MS` | No | `5000` | Connect and request timeout for each Resend call (`email.resend.timeout-ms`) |
 | `RATE_LIMIT_CAPACITY` | No | `10` | Auth endpoint requests per client IP per minute (`rate-limit.capacity`) |
 | `RATE_LIMIT_WAITLIST_CAPACITY` | No | `10` | `POST /api/waitlist` requests per client IP per minute (`rate-limit.waitlist-capacity`) |
-| `RATE_LIMIT_ADMIN_CAPACITY` | No | `5` | Requests to any `/api/admin` path per client IP per minute, every method, successes included (`rate-limit.admin-capacity`) |
+| `RATE_LIMIT_ADMIN_CAPACITY` | No | `5` | Operator auth requests (`/api/admin/auth/*`, any method) per client IP per minute, successes included (`rate-limit.admin-capacity`) |
+| `RATE_LIMIT_ADMIN_API_CAPACITY` | No | `120` | Every other `/api/admin` path, any method, per client IP per minute; CORS preflight (`OPTIONS`) is exempt (`rate-limit.admin-api-capacity`) |
 | `RATE_LIMIT_MAX_TRACKED_KEYS` | No | `100000` | Maximum keys (client IPs, emails, reporters) held by each rate-limit bucket store (`rate-limit.max-tracked-keys`) |
 | `RATE_LIMIT_TRUSTED_PROXIES` | No | `127.0.0.1,::1` | Peers allowed to set `X-Forwarded-For`: exact IPs or CIDR ranges, comma-separated. See [Rate Limiting](#rate-limiting) |
-| `INVITE_ADMIN_TOKEN` | No | blank | Operator secret sent as `X-Admin-Token`. Blank disables the operator endpoints; a non-blank value shorter than 32 characters fails startup. See [Operator Endpoints](#operator-endpoints) |
 | `WAITLIST_ALLOWED_ORIGINS` | No | blank | Browser origins allowed to call `POST /api/waitlist` cross-origin, comma-separated. Blank = no CORS (server-to-server only) |
 | `WAITLIST_RESEND_COOLDOWN_MINUTES` | No | `15` | A re-join of a pending waitlist entry inside this window sends no new confirmation email (`app.waitlist.resend-cooldown-minutes`) |
 | `WAITLIST_PER_EMAIL_REFILL_HOURS` | No | `24` | Refill window of the per-address confirmation-email budget (3 per window by default, `app.waitlist.per-email-refill-hours`) |
 | `WAITLIST_INVITE_SEND_TIMEOUT_MS` | No | `10000` | Maximum time the waitlist convert waits for the invite email to send; must be > 0 (`app.waitlist.invite-send-timeout-ms`) |
 | `PHOTO_MEDIUM_BACKFILL_ENABLED` | No | `false` | When `true`, generates the 800px card rendition for existing photos that lack one, once at startup (`app.photos.medium-backfill.enabled`). See [Photo medium rendition backfill](#photo-medium-rendition-backfill) |
+| `ADMIN_JWT_SECRET` | Yes | none | Base64 text of at least 64 bytes that signs operator tokens (`app.admin.jwt-secret`). Must differ from `JWT_SECRET`. No default: startup fails if it is blank, weak or equal to `JWT_SECRET`. See [Generating admin secrets](#generating-admin-secrets) |
+| `ADMIN_TOTP_ENCRYPTION_KEY` | Yes | none | Base64 text of exactly 32 bytes, the AES-256-GCM key that protects authenticator secrets at rest (`app.admin.totp-encryption-key`). No default: startup fails if it is blank or not 32 bytes. Losing or rotating it invalidates every enrolled authenticator |
+| `ADMIN_ALLOWED_ORIGINS` | No | blank | Exact browser origins the operator panel may call `/api/admin` from, comma-separated (`app.admin.allowed-origins`). Blank denies every browser origin; a wildcard fails startup. See [CORS](#cors-for-the-operator-panel) |
+| `ADMIN_BOOTSTRAP_EMAIL` | No | blank | Email of the first admin, created at startup together with `ADMIN_BOOTSTRAP_PASSWORD` (`app.admin.bootstrap-email`). See [First-admin bootstrap](#first-admin-bootstrap) |
+| `ADMIN_BOOTSTRAP_PASSWORD` | No | blank | Temporary password of the first admin, 12 characters minimum and 72 bytes maximum; the admin must change it at first login (`app.admin.bootstrap-password`). Unset it after the first start |
+| `ADMIN_RECOVERY_TOTP_EMAIL` | No | blank | Email of the admin whose authenticator is reset at startup, together with `ADMIN_RECOVERY_REQUEST_ID` (`app.admin.recovery-totp-email`). See [TOTP recovery](#totp-recovery) |
+| `ADMIN_RECOVERY_REQUEST_ID` | No | blank | One-shot identifier of a recovery request, at most 128 characters; a reset applies once per id (`app.admin.recovery-request-id`). Use a new id for every recovery |
 
-All variables have development defaults. For production, **`JWT_SECRET`**, **`DATABASE_PASSWORD`**, **`S3_ACCESS_KEY`**, and **`S3_SECRET_KEY`** must be overridden with secure values.
+Except the two admin secrets, all variables have development defaults. For production, **`JWT_SECRET`**, **`DATABASE_PASSWORD`**, **`S3_ACCESS_KEY`**, and **`S3_SECRET_KEY`** must be overridden with secure values, and **`ADMIN_JWT_SECRET`** and **`ADMIN_TOTP_ENCRYPTION_KEY`** must be set: they have no default and the application does not start without them.
 
 ### Generating a JWT Secret
 
@@ -47,6 +54,15 @@ openssl rand -base64 64
 ```
 
 Set the result as the `JWT_SECRET` environment variable.
+
+### Generating admin secrets
+
+```bash
+openssl rand -base64 64   # ADMIN_JWT_SECRET
+openssl rand -base64 32   # ADMIN_TOTP_ENCRYPTION_KEY
+```
+
+Generate each value separately and keep it in your secret store. The admin signing secret must differ from `JWT_SECRET`, otherwise a user token could be mistaken for an operator token; startup fails when they are equal. Never reuse a value from an example or from the local `.env.example`.
 
 ## Application Configuration (`application.yml`)
 
