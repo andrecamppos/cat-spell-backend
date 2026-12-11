@@ -4,6 +4,7 @@ import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
+import java.time.Instant
 import java.util.UUID
 
 interface SwipeRepository : JpaRepository<Swipe, UUID> {
@@ -58,6 +59,7 @@ interface SwipeRepository : JpaRepository<Swipe, UUID> {
                   AND EXISTS (SELECT 1 FROM cat_photos cph2 WHERE cph2.cat_profile_id = rc.id AND cph2.status = 'ACTIVE')
                   AND NOT EXISTS (SELECT 1 FROM swipes s WHERE s.swiper_id = :requesterId AND s.target_user_id = rc.user_id)
                   AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = :requesterId AND b.blocked_id = rc.user_id) OR (b.blocker_id = rc.user_id AND b.blocked_id = :requesterId))
+                  AND NOT EXISTS (SELECT 1 FROM user_sanctions us WHERE us.user_id = rc.user_id AND us.lifted_at IS NULL AND (us.ends_at IS NULL OR us.ends_at > :now))
 
                 UNION ALL
 
@@ -92,6 +94,7 @@ interface SwipeRepository : JpaRepository<Swipe, UUID> {
                   AND EXISTS (SELECT 1 FROM user_photos uph2 WHERE uph2.user_id = up.user_id AND uph2.status = 'ACTIVE')
                   AND NOT EXISTS (SELECT 1 FROM swipes s WHERE s.swiper_id = :requesterId AND s.target_user_id = up.user_id)
                   AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = :requesterId AND b.blocked_id = up.user_id) OR (b.blocker_id = up.user_id AND b.blocked_id = :requesterId))
+                  AND NOT EXISTS (SELECT 1 FROM user_sanctions us WHERE us.user_id = up.user_id AND us.lifted_at IS NULL AND (us.ends_at IS NULL OR us.ends_at > :now))
             ) AS feed
             ORDER BY random()
             LIMIT :pageSize OFFSET :offset
@@ -104,7 +107,8 @@ interface SwipeRepository : JpaRepository<Swipe, UUID> {
         @Param("lng") lng: Double,
         @Param("maxDistanceMeters") maxDistanceMeters: Double,
         @Param("pageSize") pageSize: Int,
-        @Param("offset") offset: Int
+        @Param("offset") offset: Int,
+        @Param("now") now: Instant
     ): List<FeedProjection>
 
     @Modifying
