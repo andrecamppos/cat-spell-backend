@@ -36,6 +36,8 @@ cp .env.example .env
 | `WAITLIST_RESEND_COOLDOWN_MINUTES` | No | `15` | A re-join of a pending waitlist entry inside this window sends no new confirmation email (`app.waitlist.resend-cooldown-minutes`) |
 | `WAITLIST_PER_EMAIL_REFILL_HOURS` | No | `24` | Refill window of the per-address confirmation-email budget (3 per window by default, `app.waitlist.per-email-refill-hours`) |
 | `WAITLIST_INVITE_SEND_TIMEOUT_MS` | No | `10000` | Maximum time the waitlist convert waits for the invite email to send; must be > 0 (`app.waitlist.invite-send-timeout-ms`) |
+| `SANCTION_GATE_TTL_SECONDS` | No | `60` | How long a cached account-restriction lookup is trusted, in seconds (`app.sanction.gate-ttl-seconds`). See [Account Sanctions](#account-sanctions) |
+| `SANCTION_GATE_MAX_SIZE` | No | `100000` | Maximum number of accounts held in the restriction cache (`app.sanction.gate-max-size`). See [Account Sanctions](#account-sanctions) |
 | `PHOTO_MEDIUM_BACKFILL_ENABLED` | No | `false` | When `true`, generates the 800px card rendition for existing photos that lack one, once at startup (`app.photos.medium-backfill.enabled`). See [Photo medium rendition backfill](#photo-medium-rendition-backfill) |
 | `ADMIN_JWT_SECRET` | Yes | none | Base64 text of at least 64 bytes that signs operator tokens (`app.admin.jwt-secret`). Must differ from `JWT_SECRET`. No default: startup fails if it is blank, weak or equal to `JWT_SECRET`. See [Generating admin secrets](#generating-admin-secrets) |
 | `ADMIN_TOTP_ENCRYPTION_KEY` | Yes | none | Base64 text of exactly 32 bytes, the AES-256-GCM key that protects authenticator secrets at rest (`app.admin.totp-encryption-key`). No default: startup fails if it is blank or not 32 bytes. Losing or rotating it invalidates every enrolled authenticator |
@@ -179,6 +181,26 @@ A throttled request gets `429 Too Many Requests` with a `Retry-After` header and
 **Unsupported shapes.**
 
 - A trusted peer that relays a client-supplied `X-Forwarded-For` unchanged lets the client choose its own key.
+
+### Account Sanctions
+
+A sanctioned account (a timed suspension or a permanent ban) is refused on every authenticated request, hidden from other users and cut off from push and chat. The client-facing contract is in [API.md](API.md#account-restrictions-403). Operators configure only the lookup cache:
+
+```yaml
+app:
+  sanction:
+    gate-ttl-seconds: ${SANCTION_GATE_TTL_SECONDS:60}   # how long a cached lookup is trusted
+    gate-max-size: ${SANCTION_GATE_MAX_SIZE:100000}   # maximum cached accounts
+```
+
+- **What the gate caches.** Every authenticated request asks whether the account is restricted, so the answer is cached per account for `SANCTION_GATE_TTL_SECONDS` (default 60) and the cache holds at most `SANCTION_GATE_MAX_SIZE` accounts (default 100000). The cache stores the outcome of the lookup, including "not restricted".
+- **Immediate on the committing instance.** When a sanction is applied or lifted, the instance that committed the change evicts that account's entry synchronously after the commit, so the next request on that instance already sees the new state.
+- **Single instance.** Other instances only learn of the change when their cached entry expires, so the worst case there is the TTL, 60 seconds by default. Production runs a single instance today (assumption A11), so the TTL is a backstop rather than a delay anyone observes. Lower `SANCTION_GATE_TTL_SECONDS` before running more than one instance if a shorter window matters.
+- **Expiry is evaluated at read time.** A suspension has an end timestamp that is compared with the clock on every read. There is no scheduled job; when the end passes, the account works again with no operator action and no restart.
+- **Bans and the denylist.** A ban records the normalized email address on a hashed denylist (SHA-256 of the normalized address, never the address itself). The denylist row survives deletion of the account, so a banned person cannot register again, under any spelling of the address, by deleting the account first. Lifting the ban releases the denylist row.
+- **Device tokens are kept.** A sanction never deletes or changes push device tokens. Message and match pushes involving a sanctioned account are suppressed instead, so the tokens remain available when the sanction ends.
+- **Who applies sanctions.** Operators apply and lift sanctions through the admin panel in a later phase. This release enforces sanctions only; it adds no endpoint that applies or lifts one.
+- **No user logout route.** No user logout endpoint exists today, so no path is exempt from the restriction and the device-unregister route is gated too (D-01). The exemption list is the named constant `SANCTION_EXEMPT_PATH_PREFIXES`, which is empty; it is the single place to change if a logout route is added.
 
 ### Admin Identity and Sessions
 
