@@ -1,18 +1,23 @@
 package com.catspell.api.moderation.sanction
 
+import com.catspell.api.moderation.model.SanctionReasonCode
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.config.YamlPropertiesFactoryBean
+import org.springframework.core.io.FileSystemResource
 import java.nio.file.Files
 import java.nio.file.Path
 
 /**
- * Keeps the sanction documentation honest. Plain JUnit, no Spring context: it reads `application.yml` and
- * `docs/CONFIGURATION.md` from the project directory and fails when a future SANCTION_ placeholder goes undocumented.
+ * Keeps the sanction documentation honest. Plain JUnit, no Spring context: it reads `application.yml`,
+ * `docs/CONFIGURATION.md`, `docs/API.md` and `docs/openapi.yaml` from the project directory and fails when a future
+ * SANCTION_ placeholder, reason code or account-restriction code goes undocumented.
  */
 class SanctionDocsConsistencyTest {
 
     private val applicationYml: String = Files.readString(Path.of("src/main/resources/application.yml"))
     private val configurationDoc: String = Files.readString(Path.of("docs/CONFIGURATION.md"))
+    private val apiDoc: String = Files.readString(Path.of("docs/API.md"))
 
     private val sanctionPlaceholders: Set<String> =
         Regex("""\$\{(SANCTION_[A-Z0-9_]+)""")
@@ -60,5 +65,59 @@ class SanctionDocsConsistencyTest {
         val section = configurationDoc.substring(start, if (next < 0) configurationDoc.length else next)
         assertTrue("single instance" in section.lowercase()) { "the section does not mention 'single instance'" }
         assertTrue("denylist" in section.lowercase()) { "the section does not mention 'denylist'" }
+    }
+
+    /** The flattened OpenAPI file; Spring's YAML loader rejects invalid YAML and duplicate keys. */
+    private val openApi: Map<String, String> by lazy {
+        val factory = YamlPropertiesFactoryBean()
+        factory.setResources(FileSystemResource("docs/openapi.yaml"))
+        val properties = requireNotNull(factory.getObject()) { "docs/openapi.yaml produced no properties" }
+        properties.stringPropertyNames().associateWith { properties.getProperty(it) }
+    }
+
+    private fun openApiText(prefix: String): String =
+        openApi.entries.filter { it.key.startsWith(prefix) }.joinToString(System.lineSeparator()) { "${it.key}=${it.value}" }
+
+    @Test
+    fun `openapi parses as yaml`() {
+        assertTrue(openApi.isNotEmpty())
+        assertTrue(openApi.keys.any { it.startsWith("paths./api/") }) { "no /api paths found" }
+    }
+
+    @Test
+    fun `the coded problem schema lists the account codes, the reason codes and suspendedUntil`() {
+        val schema = openApiText("components.schemas.CodedProblemDetail.")
+        val missing = (SanctionReasonCode.entries.map { it.name } + listOf("ACCOUNT_SUSPENDED", "ACCOUNT_BANNED"))
+            .filter { it !in schema }
+        assertTrue(missing.isEmpty()) { "CodedProblemDetail does not mention: $missing" }
+        assertTrue("suspendedUntil" in schema) { "CodedProblemDetail does not define suspendedUntil" }
+        assertTrue("reasonCode" in schema) { "CodedProblemDetail does not define reasonCode" }
+    }
+
+    @Test
+    fun `the shared AccountRestricted response exists`() {
+        assertTrue(openApi.keys.any { it.startsWith("components.responses.AccountRestricted.") }) {
+            "components.responses.AccountRestricted is missing"
+        }
+    }
+
+    @Test
+    fun `login and refresh declare the account restriction and register mentions the ban`() {
+        listOf("login", "refresh").forEach { operation ->
+            val text = openApiText("paths./api/auth/$operation.post.responses.403")
+            val ok = text.contains("#/components/responses/AccountRestricted") ||
+                ("ACCOUNT_SUSPENDED" in text && "ACCOUNT_BANNED" in text)
+            assertTrue(ok) { "$operation 403 neither references AccountRestricted nor names both account codes" }
+        }
+        val register = openApiText("paths./api/auth/register.post.responses.403")
+        assertTrue("ACCOUNT_BANNED" in register) { "register 403 does not mention ACCOUNT_BANNED" }
+    }
+
+    @Test
+    fun `the API reference documents the restriction contract`() {
+        val tokens = listOf("ACCOUNT_SUSPENDED", "ACCOUNT_BANNED", "reasonCode", "suspendedUntil", "ACCOUNT_RESTRICTED") +
+            SanctionReasonCode.entries.map { it.name }
+        val missing = tokens.filter { "`$it`" !in apiDoc && "\"$it\"" !in apiDoc }
+        assertTrue(missing.isEmpty()) { "docs/API.md does not document: $missing" }
     }
 }

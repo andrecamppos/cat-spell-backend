@@ -33,7 +33,7 @@ Register a new user.
 }
 ```
 
-**Errors:** `409` duplicate email, `400` validation failure, `429` rate limited
+**Errors:** `409` duplicate email, `400` validation failure, `403` `ACCOUNT_BANNED` (the address is on the ban denylist in any spelling; checked after the age and invite checks and before the duplicate check, and nothing is written), `429` rate limited
 
 ### POST `/api/auth/login` (public)
 
@@ -47,7 +47,7 @@ Register a new user.
 
 **Response (200):** same as register
 
-**Errors:** `401` invalid credentials, `429` rate limited
+**Errors:** `401` invalid credentials, `403` `ACCOUNT_SUSPENDED` or `ACCOUNT_BANNED` (only after the password is correct, before the unverified-email check), `429` rate limited
 
 ### POST `/api/auth/refresh` (public)
 
@@ -62,7 +62,7 @@ Rotate a refresh token for a new token pair.
 
 **Response (200):** same as register
 
-**Errors:** `401` expired/invalid/reused token (reuse revokes all user tokens), `429` rate limited
+**Errors:** `401` expired/invalid/reused token (reuse revokes all user tokens), `403` `ACCOUNT_SUSPENDED` or `ACCOUNT_BANNED` for a sanctioned account (returned instead of `401` and never treated as token reuse), `429` rate limited
 
 ### GET `/api/auth/me`
 
@@ -74,6 +74,41 @@ Returns the current user's ID.
   "userId": "550e8400-e29b-41d4-a716-446655440000"
 }
 ```
+
+### Account restrictions (403)
+
+An account under an active sanction (a timed suspension or a permanent ban) is refused with `403` and an `application/problem+json` body:
+
+```json
+{
+  "title": "Forbidden",
+  "status": 403,
+  "detail": "Account suspended",
+  "code": "ACCOUNT_SUSPENDED",
+  "reasonCode": "SPAM",
+  "suspendedUntil": "2026-12-20T10:00:00Z"
+}
+```
+
+A ban has the same shape with `code` `ACCOUNT_BANNED` and no `suspendedUntil`:
+
+```json
+{
+  "title": "Forbidden",
+  "status": 403,
+  "detail": "Account banned",
+  "code": "ACCOUNT_BANNED",
+  "reasonCode": "HARASSMENT"
+}
+```
+
+- `code` is `ACCOUNT_SUSPENDED` or `ACCOUNT_BANNED`.
+- `reasonCode` is a coarse category and is one of `HARASSMENT`, `SPAM`, `FAKE_PROFILE`, `INAPPROPRIATE_CONTENT`, `TERMS_VIOLATION` or `OTHER`. It is omitted when none was recorded. No free-text reason is ever returned.
+- `suspendedUntil` (ISO-8601 instant) appears only for a suspension. A ban has no end.
+- The same body is returned on every authenticated route while the sanction is active, including `GET /api/auth/me` and `DELETE /api/devices/{deviceId}`. There is no read-only exception, and no user logout route exists today, so nothing is exempt (assumption A4). The exemption list is a single named constant in the server, the one place to change if a logout route is added.
+- Access tokens are not revoked by a sanction, so the same access token works again when a suspension ends or a sanction is lifted. Refresh tokens issued before the sanction were revoked, so a client holding one must sign in again. Login and refresh answer `403` for a sanctioned account, not `401`.
+- Clients should treat `403` with these codes as a terminal account state, not a token problem: do not retry or refresh, show the account state, and (for a suspension) the `suspendedUntil` time.
+- A suspension expires by the clock with no operator action. Sanctions are applied and lifted by operators through the admin panel; this API exposes no route that applies or lifts one.
 
 ---
 
@@ -395,6 +430,8 @@ Get the mixed discovery feed — **CAT** cards for users with cats, **HUMAN** ca
 
 **Errors:** `400` location required, `400` profile incomplete
 
+**Account restrictions:** a sanctioned user never appears in the feed, in either card type, while the sanction is active.
+
 ### GET `/api/discovery/cats/{catId}/owner`
 
 Get the full owner profile for a cat from the feed.
@@ -417,6 +454,8 @@ Get the full owner profile for a cat from the feed.
 Get a user's profile from the feed (for human cards).
 
 **Response (200):** `OwnerProfileResponse` (same shape as owner endpoint)
+
+**Account restrictions:** the owner profile, the user profile and the swipe never surface a sanctioned user. Each answers the same `404` as for a user that does not exist, so a client cannot tell a sanctioned user from an absent one.
 
 ### POST `/api/discovery/swipe`
 
@@ -462,6 +501,8 @@ Swipe on a cat card or a human card.
 
 List all matches for the current user.
 
+**Account restrictions:** a match with a sanctioned user is omitted from the list, and unmatching that user answers `404`. A suspension keeps the match dormant: it returns unchanged, with its conversation, when the suspension ends. A ban ends the match permanently and lifting the ban does not restore it.
+
 **Response (200):**
 ```json
 {
@@ -485,6 +526,8 @@ List all matches for the current user.
 ---
 
 ## Conversations (Chat)
+
+**Account restrictions:** a conversation with a sanctioned user is omitted from the list, and its message history and sending a message answer `404`, the same as a conversation that does not exist. A suspension leaves the conversation intact for when it ends.
 
 ### GET `/api/conversations`
 
@@ -547,6 +590,10 @@ Connect via STOMP over WebSocket at `ws://localhost:8080/ws`.
 ### Authentication
 
 Pass the JWT as a STOMP `CONNECT` header. The `WebSocketAuthInterceptor` validates the token.
+
+### Account restrictions
+
+When a sanction is applied, every open session of that user is closed with close status `1008` (policy violation) and reason `ACCOUNT_RESTRICTED`. While a user is restricted, `CONNECT`, `SEND` and `SUBSCRIBE` from that user are refused. Message previews and match pushes involving a sanctioned user are not sent, in either direction, and the user's device tokens are kept so notifications resume when the sanction ends.
 
 ### Send a Message
 
