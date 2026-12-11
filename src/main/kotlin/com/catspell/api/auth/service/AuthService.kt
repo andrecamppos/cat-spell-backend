@@ -54,6 +54,13 @@ class AuthService(
         // consumed code when gated throws the single generic InviteRequiredException (403, INVITE_REQUIRED).
         val invite = if (inviteEnabled) inviteService.validate(request.inviteCode) else null
 
+        // Denylist (SANC-06, D-06): a banned mailbox cannot register again, in any normalized spelling. Placed after the age
+        // gate and invite validation to limit probing, and before the duplicate-email check. Writes nothing, so repeated
+        // attempts return the same 403 and create no row.
+        if (bannedEmailService.isDenied(request.email)) {
+            throw AccountRestrictedException(SanctionType.BAN)
+        }
+
         if (userRepository.existsByEmail(request.email)) {
             throw DuplicateEmailException()
         }
@@ -107,6 +114,11 @@ class AuthService(
     fun refreshToken(request: RefreshRequest): AuthResponse {
         val storedToken = refreshTokenRepository.findByToken(request.refreshToken)
             ?: throw InvalidTokenException()
+
+        // Sanction gate BEFORE the revoked branch (D-09): sanctioning revoked this user's refresh tokens, so a sanctioned
+        // refresh would otherwise hit the reuse branch, answer 401 "Token reuse detected" and revoke the user's other
+        // sessions. The refusal revokes nothing and never mentions reuse.
+        accountAccessGate.restrictionOf(storedToken.user.id!!)?.let { throw AccountRestrictedException(it) }
 
         if (storedToken.revoked) {
             revokeAllUserTokens(storedToken.user)
@@ -225,6 +237,12 @@ class AuthService(
         userRepository.save(user)
 
         revokeAllUserTokens(user)
+
+        // A banned account must not shed its denied address by swapping it (Pitfall 10): deny the new mailbox under the
+        // same ban so lifting the ban releases both rows. The swap itself is not blocked; suspensions are unaffected.
+        accountAccessGate.restrictionOf(user.id!!)
+            ?.takeIf { it.type == SanctionType.BAN }
+            ?.let { bannedEmailService.deny(request.newEmail, user.id!!, it.sanctionId) }
     }
 
     private fun hashToken(rawToken: String): String {
