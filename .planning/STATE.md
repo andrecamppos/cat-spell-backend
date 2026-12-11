@@ -4,17 +4,17 @@ milestone: v2.3
 milestone_name: Admin Moderation
 current_phase: 20
 current_phase_name: Sanction Enforcement
-status: executing
-stopped_at: Completed 20-08-PLAN.md
-last_updated: "2026-12-11T18:52:06.514Z"
+status: verifying
+stopped_at: Completed 20-09-PLAN.md
+last_updated: "2026-12-11T19:29:02.066Z"
 last_activity: 2026-12-11
 last_activity_desc: Phase 20 execution started
-state_head: 82185087c3e90b32ac8296a68dc97153a54f50e0
+state_head: ca52c913516c28910739e9c8c2941c8194c16141
 progress:
   total_phases: 5
   completed_phases: 1
   total_plans: 25
-  completed_plans: 24
+  completed_plans: 25
   percent: 20
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 
 Phase: 20 (Sanction Enforcement) — EXECUTING
 Plan: 9 of 9
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-11 — Phase 20 execution started
 
 Progress: [██░░░░░░░░] 20%
@@ -75,6 +75,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 20 P06 | 16 min | 2 tasks | 5 files |
 | Phase 20 P07 | 5 min | 2 tasks | 3 files |
 | Phase 20 P08 | 40 min | 2 tasks | 3 files |
+| Phase 20 P09 | 36 min | 2 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -124,6 +125,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 20]: [20-07] PushNotificationService gates on AccountAccessGate: notifyMessage skips for restricted recipient or sender, notifyMatch skips if any participant restricted; device tokens never mutated, gate errors fail closed via the listener try/catch
 - [Phase 20]: [20-08] Hidden history is compared to the blocked/ended-conversation 404, not a random conversation id (non-participant id answers 400 in existing code)
 - [Phase 20]: [20-08] Denylist survival proven via TRUNCATE users CASCADE (no cascade on user_sanctions); lift-then-register lifts before truncating
+- [Phase 20]: [20-09] Docs state plan defaults as current behavior (empty logout exemption A4, login check before unverified-email, refresh 403 not 401, single-instance gate A11); no apply or lift endpoint documented; SanctionDocsConsistencyTest guards placeholders, codes and reason codes
 
 ### Pending Todos
 
@@ -155,8 +157,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-11T18:52:06.237Z
-Stopped at: Completed 20-08-PLAN.md
+Last session: 2026-12-11T19:29:01.704Z
+Stopped at: Completed 20-09-PLAN.md
 Resume file: None
 
 ---

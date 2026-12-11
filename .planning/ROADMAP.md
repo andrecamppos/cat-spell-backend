@@ -138,7 +138,7 @@ Plans:
   4. Banning a user ends their active matches; suspending keeps them dormant and they return when the suspension ends.
   5. A banned email address cannot register a new account.
 
-**Plans**: 8/9 plans executed
+**Plans**: 9/9 plans executed
 
 Plans:
 **Wave 1**
@@ -158,7 +158,7 @@ Plans:
 - [x] 20-08-PLAN.md — Visibility matrix, route sweep and lifecycle semantics acceptance tests
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 20-09-PLAN.md — CONFIGURATION, API and OpenAPI documentation with a drift test; phase gate
+- [x] 20-09-PLAN.md — CONFIGURATION, API and OpenAPI documentation with a drift test; phase gate
 
 ### Phase 21: Admin Actions & User Notices
 
@@ -226,7 +226,7 @@ Phases execute in numeric order: 19 → 20 → 21 → 22 → 23
 | 17. Waitlist / Landing-Page API | v2.2 | 9/9 | ✅ Complete | 2026-10-02 |
 | 18. Address tech debt: post-block redelivery + waitlist review warnings | v2.2 | 12/12 | ✅ Complete | 2026-10-05 |
 | 19. Admin Identity & Audit | v2.3 | 16/16 | Complete    | 2026-12-11 |
-| 20. Sanction Enforcement | v2.3 | 8/9 | In Progress | - |
+| 20. Sanction Enforcement | v2.3 | 9/9 | In Progress | - |
 | 21. Admin Actions & User Notices | v2.3 | 0/TBD | Not started | - |
 | 22. Reports Triage | v2.3 | 0/TBD | Not started | - |
 | 23. Photo Review Queue | v2.3 | 0/TBD | Not started | - |
