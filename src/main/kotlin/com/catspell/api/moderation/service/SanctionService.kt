@@ -1,6 +1,10 @@
 package com.catspell.api.moderation.service
 
 import com.catspell.api.auth.model.RefreshTokenRepository
+import com.catspell.api.auth.model.UserRepository
+import com.catspell.api.common.exception.ResourceNotFoundException
+import com.catspell.api.match.model.MatchRepository
+import com.catspell.api.match.service.MatchService
 import com.catspell.api.moderation.event.SanctionChangedEvent
 import com.catspell.api.moderation.model.SanctionReasonCode
 import com.catspell.api.moderation.model.SanctionType
@@ -22,6 +26,10 @@ import java.util.UUID
 class SanctionService(
     private val userSanctionRepository: UserSanctionRepository,
     private val refreshTokenRepository: RefreshTokenRepository,
+    private val userRepository: UserRepository,
+    private val matchRepository: MatchRepository,
+    private val matchService: MatchService,
+    private val bannedEmailService: BannedEmailService,
     private val eventPublisher: ApplicationEventPublisher,
     private val clock: Clock
 ) {
@@ -59,6 +67,71 @@ class SanctionService(
         refreshTokenRepository.revokeAllForUser(userId)
         eventPublisher.publishEvent(SanctionChangedEvent(userId, closeSessions = true))
         return sanction
+    }
+
+    /**
+     * Bans [userId] (D-04, D-06, D-09). Idempotent: an already-banned user gets the existing open BAN back and nothing
+     * else is written or published. Otherwise the BAN row is appended, every refresh token is revoked, every ACTIVE match
+     * is ended through the shared teardown (which also clears the pair's swipes), and the account email is denylisted
+     * with the new sanction id as source. Only matches are soft-ended; messages and device tokens stay (D-10).
+     */
+    @Transactional
+    fun ban(
+        userId: UUID,
+        adminId: UUID,
+        reasonCode: SanctionReasonCode,
+        reasonText: String? = null,
+        reportId: UUID? = null
+    ): UserSanction {
+        val now = clock.instant()
+        require(reasonText == null || reasonText.length <= MAX_REASON_TEXT) {
+            "reasonText must be at most $MAX_REASON_TEXT characters"
+        }
+        userSanctionRepository.findOpenByUserIds(listOf(userId), now)
+            .firstOrNull { it.type == SanctionType.BAN }
+            ?.let { return it }
+
+        val email = userRepository.findById(userId).orElseThrow { ResourceNotFoundException("User not found") }.email
+        val sanction = userSanctionRepository.save(
+            UserSanction(
+                userId = userId,
+                type = SanctionType.BAN,
+                reasonCode = reasonCode,
+                reasonText = reasonText,
+                startsAt = now,
+                endsAt = null,
+                createdByAdminId = adminId,
+                reportId = reportId
+            )
+        )
+        refreshTokenRepository.revokeAllForUser(userId)
+        matchRepository.findByUser1IdOrUser2Id(userId).forEach { match ->
+            val otherUserId = if (match.user1.id == userId) match.user2.id!! else match.user1.id!!
+            matchService.endMatch(userId, otherUserId, "BAN")
+        }
+        bannedEmailService.deny(email, userId, sanction.id!!)
+        eventPublisher.publishEvent(SanctionChangedEvent(userId, closeSessions = true))
+        return sanction
+    }
+
+    /**
+     * Lifts every currently open sanction of [userId] by stamping lifted_at and lifted_by_admin_id (rows are kept, D-07)
+     * and releases the denylist row of each lifted BAN (A3). Restores access only: matches, swipes, messages and device
+     * tokens are not touched (D-04). Returns the number of rows lifted; a second call returns 0 and publishes nothing.
+     */
+    @Transactional
+    fun lift(userId: UUID, adminId: UUID): Int {
+        val now = clock.instant()
+        val open = userSanctionRepository.findOpenByUserIds(listOf(userId), now)
+        if (open.isEmpty()) return 0
+        open.forEach { row ->
+            row.liftedAt = now
+            row.liftedByAdminId = adminId
+            userSanctionRepository.save(row)
+            if (row.type == SanctionType.BAN) bannedEmailService.releaseForSanction(row.id!!)
+        }
+        eventPublisher.publishEvent(SanctionChangedEvent(userId, closeSessions = false))
+        return open.size
     }
 
     companion object {
