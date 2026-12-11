@@ -138,21 +138,25 @@ Plans:
   4. Banning a user ends their active matches; suspending keeps them dormant and they return when the suspension ends.
   5. A banned email address cannot register a new account.
 
-**Plans**: 9 plans
+**Plans**: 1/9 plans executed
 
 Plans:
 **Wave 1**
-- [ ] 20-01-PLAN.md — V27 migration (user_sanctions, banned_emails), entities, active-sanction loader, denylist service, shared HTTP test fixtures
+- [x] 20-01-PLAN.md — V27 migration (user_sanctions, banned_emails), entities, active-sanction loader, denylist service, shared HTTP test fixtures
+
 **Wave 2**
 - [ ] 20-02-PLAN.md — AccountAccessGate (Caffeine), SanctionService suspend/ban/lift with AFTER_COMMIT eviction, InteractionPolicy
+
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 20-03-PLAN.md — 403 ACCOUNT_* body, login/refresh/register/confirm-email-change enforcement, JWT filter gate
 - [ ] 20-04-PLAN.md — STOMP forced session close (failing-first) and CONNECT/SEND/SUBSCRIBE gating
 - [ ] 20-05-PLAN.md — Feed SQL twin in both UNION branches, profile and swipe pretend-not-exist guards
 - [ ] 20-06-PLAN.md — Chat and match enforcement, conversation/match list filtering, reconnect redelivery suppression
 - [ ] 20-07-PLAN.md — Push suppression for sanctioned users with device tokens retained
+
 **Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 20-08-PLAN.md — Visibility matrix, route sweep and lifecycle semantics acceptance tests
+
 **Wave 5** *(blocked on Wave 4 completion)*
 - [ ] 20-09-PLAN.md — CONFIGURATION, API and OpenAPI documentation with a drift test; phase gate
 
@@ -222,7 +226,7 @@ Phases execute in numeric order: 19 → 20 → 21 → 22 → 23
 | 17. Waitlist / Landing-Page API | v2.2 | 9/9 | ✅ Complete | 2026-10-02 |
 | 18. Address tech debt: post-block redelivery + waitlist review warnings | v2.2 | 12/12 | ✅ Complete | 2026-10-05 |
 | 19. Admin Identity & Audit | v2.3 | 16/16 | Complete    | 2026-12-11 |
-| 20. Sanction Enforcement | v2.3 | 0/TBD | Not started | - |
+| 20. Sanction Enforcement | v2.3 | 1/9 | In Progress | - |
 | 21. Admin Actions & User Notices | v2.3 | 0/TBD | Not started | - |
 | 22. Reports Triage | v2.3 | 0/TBD | Not started | - |
 | 23. Photo Review Queue | v2.3 | 0/TBD | Not started | - |

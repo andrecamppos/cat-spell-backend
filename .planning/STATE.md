@@ -4,17 +4,17 @@ milestone: v2.3
 milestone_name: Admin Moderation
 current_phase: 20
 current_phase_name: Sanction Enforcement
-status: "Phase 19 shipped — PR #22"
-stopped_at: Phase 20 context gathered
-last_updated: "2026-12-11T15:58:52.063Z"
+status: executing
+stopped_at: Completed 20-01-PLAN.md
+last_updated: "2026-12-11T16:22:08.656Z"
 last_activity: 2026-12-11
-last_activity_desc: Phase 20 planning complete
-state_head: df0926b2369dad8c0983004d935cbe2187da33f7
+last_activity_desc: Phase 20 execution started
+state_head: 273581b68923f3b06ceace254f65b4fff1a57870
 progress:
   total_phases: 5
   completed_phases: 1
   total_plans: 25
-  completed_plans: 16
+  completed_plans: 17
   percent: 20
 ---
 
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 
 **Core value:** Cat-preferred discovery — cat cards for cat owners, human cards for cat lovers without cats.
-**Current focus:** Phase 19 — Admin Identity & Audit
+**Current focus:** Phase 20 — Sanction Enforcement
 
 ## Current Position
 
-Phase: 20 (Sanction Enforcement) — READY TO EXECUTE
-Plan: Not started
-Status: Phase 19 shipped — PR #22
-Last activity: 2026-12-11 — Phase 20 planning complete
+Phase: 20 (Sanction Enforcement) — EXECUTING
+Plan: 2 of 9
+Status: Ready to execute
+Last activity: 2026-12-11 — Phase 20 execution started
 
 Progress: [██░░░░░░░░] 20%
 
@@ -67,6 +67,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 19 P14 | 45 min | 3 tasks | 4 files |
 | Phase 19 P15 | 100min | 3 tasks | 4 files |
 | Phase 19 P16 | 80 min | 3 tasks | 3 files |
+| Phase 20 P01 | 13 min | 3 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -104,6 +105,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 19]: [19-14] Successful refreshes are not audited (RESEARCH question 4); a claimed token stays consumed even when its session turns out not live, so a later replay is a no-op rather than a spurious reuse row
 - [Phase 19]: 19-15: sweeps derive routes from RequestMappingHandlerMapping; mutating admin routes must appear in the audit coverage table (equality enforced); signature tamper alters first signature char
 - [Phase 19]: [19-16] Docs consistency test compares the documented admin route set to the expected 16 by equality; OpenAPI 3.1 uses type arrays for nullable; the two admin secrets documented as required in every environment (no default)
+- [Phase 20]: [20-01] banned_emails stores only SHA-256 hex of the WaitlistEmailNormalizer-normalized email; user_sanctions.user_id has no cascade; reason_code is enum-only (no CHECK); active boundary is strict ends_at > :now supplied by the Clock
 
 ### Pending Todos
 
@@ -135,9 +137,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-11T15:01:02.389Z
-Stopped at: Phase 20 context gathered
-Resume file: .planning/phases/20-sanction-enforcement/20-CONTEXT.md
+Last session: 2026-12-11T16:22:08.405Z
+Stopped at: Completed 20-01-PLAN.md
+Resume file: None
 
 ---
 *Last updated: 2026-12-10 after v2.3 roadmap creation*
