@@ -1,0 +1,229 @@
+package com.catspell.api.moderation.sanction
+
+import com.catspell.api.BaseIntegrationTest
+import com.catspell.api.moderation.model.UserSanctionRepository
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import org.springframework.test.context.TestPropertySource
+import java.sql.DriverManager
+import java.sql.Timestamp
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import java.util.UUID
+
+/**
+ * Proves the V27 schema (SANC-05, SANC-06, D-06, D-07): boots with Flyway ENABLED and Hibernate ddl-auto=validate so the
+ * real V27 DDL runs against a pristine PostgreSQL database and every entity is validated against it. The default test
+ * profile disables Flyway and builds the schema with Hibernate create-drop (no CHECK constraints, no foreign keys, no
+ * partial index), so this private-database test is the only proof the migration itself is valid. It does NOT extend
+ * BaseIntegrationTest, which truncates every public table between tests; each test uses unique values and never asserts
+ * global row counts.
+ */
+@SpringBootTest
+@TestPropertySource(
+    properties = [
+        "spring.flyway.enabled=true",
+        "spring.jpa.hibernate.ddl-auto=validate"
+    ]
+)
+class UserSanctionMigrationTest {
+
+    @Autowired
+    private lateinit var jdbcTemplate: JdbcTemplate
+
+    @Autowired
+    private lateinit var userSanctionRepository: UserSanctionRepository
+
+    companion object {
+        private const val MIGRATION_DB = "user_sanction_migration_test"
+
+        @JvmStatic
+        @DynamicPropertySource
+        fun migrationDatasource(registry: DynamicPropertyRegistry) {
+            val base = BaseIntegrationTest.postgres
+            DriverManager.getConnection(base.jdbcUrl, base.username, base.password).use { conn ->
+                conn.createStatement().use { st ->
+                    st.execute("DROP DATABASE IF EXISTS $MIGRATION_DB")
+                    st.execute("CREATE DATABASE $MIGRATION_DB")
+                }
+            }
+            val migrationUrl = base.jdbcUrl.replaceFirst("/${base.databaseName}", "/$MIGRATION_DB")
+            registry.add("spring.datasource.url") { migrationUrl }
+            registry.add("spring.datasource.username", base::getUsername)
+            registry.add("spring.datasource.password", base::getPassword)
+            registry.add("storage.s3.endpoint") {
+                "http://${BaseIntegrationTest.minio.host}:${BaseIntegrationTest.minio.getMappedPort(9000)}"
+            }
+            registry.add("storage.s3.access-key") { "catspell" }
+            registry.add("storage.s3.secret-key") { "catspell123" }
+        }
+    }
+
+    private fun insertAdmin(): UUID {
+        val id = UUID.randomUUID()
+        jdbcTemplate.update(
+            "INSERT INTO admins (id, email, password_hash) VALUES (?, ?, ?)",
+            id, "op-${UUID.randomUUID()}@example.com", "hash"
+        )
+        return id
+    }
+
+    private fun insertUser(): UUID {
+        val id = UUID.randomUUID()
+        val now = Timestamp.from(Instant.now())
+        jdbcTemplate.update(
+            "INSERT INTO users (id, email, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            id, "u-${UUID.randomUUID()}@example.com", "hash", now, now
+        )
+        return id
+    }
+
+    private fun insertSanction(
+        userId: UUID,
+        adminId: UUID?,
+        type: String,
+        endsAt: Instant? = null,
+        liftedAt: Instant? = null
+    ): UUID {
+        val id = UUID.randomUUID()
+        jdbcTemplate.update(
+            """
+            INSERT INTO user_sanctions (id, user_id, type, reason_code, starts_at, ends_at, lifted_at, created_by_admin_id)
+            VALUES (?, ?, ?, 'SPAM', ?, ?, ?, ?)
+            """.trimIndent(),
+            id, userId, type, Timestamp.from(Instant.now().minus(1, ChronoUnit.DAYS)),
+            endsAt?.let { Timestamp.from(it) }, liftedAt?.let { Timestamp.from(it) }, adminId
+        )
+        return id
+    }
+
+    private fun constraintCount(name: String): Int =
+        jdbcTemplate.queryForObject("SELECT COUNT(*) FROM pg_constraint WHERE conname = ?", Int::class.java, name) ?: 0
+
+    private fun rootMessage(t: Throwable): String {
+        var cur: Throwable = t
+        while (cur.cause != null && cur.cause !== cur) cur = cur.cause!!
+        return cur.message ?: ""
+    }
+
+    @Test
+    fun `context boots with V27 applied and entities validated`() {
+        assertNotNull(userSanctionRepository)
+        val tables = jdbcTemplate.queryForList(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' " +
+                "AND table_name IN ('user_sanctions', 'banned_emails')",
+            String::class.java
+        )
+        assertEquals(setOf("user_sanctions", "banned_emails"), tables.toSet())
+    }
+
+    @Test
+    fun `active index is a partial index on lifted_at IS NULL`() {
+        val def = jdbcTemplate.queryForObject(
+            "SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_user_sanctions_active'",
+            String::class.java
+        )
+        assertNotNull(def, "idx_user_sanctions_active must exist")
+        assertTrue(def!!.contains("(user_id)"), "index must be on user_id but was $def")
+        assertTrue(def.contains("lifted_at IS NULL"), "index must be partial on lifted_at IS NULL but was $def")
+    }
+
+    @Test
+    fun `type and end-date CHECK constraints reject invalid combinations`() {
+        val admin = insertAdmin()
+        val user = insertUser()
+        val future = Instant.now().plus(7, ChronoUnit.DAYS)
+
+        val banWithEnd = assertThrows(DataIntegrityViolationException::class.java) {
+            insertSanction(user, admin, "BAN", endsAt = future)
+        }
+        assertTrue(rootMessage(banWithEnd).contains("chk_user_sanctions_ends"), "got ${rootMessage(banWithEnd)}")
+
+        val suspensionWithoutEnd = assertThrows(DataIntegrityViolationException::class.java) {
+            insertSanction(user, admin, "SUSPENSION", endsAt = null)
+        }
+        assertTrue(
+            rootMessage(suspensionWithoutEnd).contains("chk_user_sanctions_ends"),
+            "got ${rootMessage(suspensionWithoutEnd)}"
+        )
+
+        val badType = assertThrows(DataIntegrityViolationException::class.java) {
+            insertSanction(user, admin, "WARNING", endsAt = future)
+        }
+        // Both CHECKs reject an unknown type; PostgreSQL reports the first violated one in name order (ends before type).
+        assertTrue(rootMessage(badType).contains("chk_user_sanctions_"), "got ${rootMessage(badType)}")
+        assertEquals(1, constraintCount("chk_user_sanctions_type"), "chk_user_sanctions_type must exist")
+        assertEquals(1, constraintCount("chk_user_sanctions_ends"), "chk_user_sanctions_ends must exist")
+
+        insertSanction(user, admin, "BAN", endsAt = null)
+        insertSanction(user, admin, "SUSPENSION", endsAt = future)
+    }
+
+    @Test
+    fun `created_by_admin_id with an unknown admin is rejected`() {
+        val user = insertUser()
+        assertThrows(DataIntegrityViolationException::class.java) {
+            insertSanction(user, UUID.randomUUID(), "BAN", endsAt = null)
+        }
+    }
+
+    @Test
+    fun `deleting a sanctioned user fails because user_id has no cascade`() {
+        val admin = insertAdmin()
+        val user = insertUser()
+        insertSanction(user, admin, "BAN", endsAt = null)
+
+        assertThrows(DataIntegrityViolationException::class.java) {
+            jdbcTemplate.update("DELETE FROM users WHERE id = ?", user)
+        }
+        val stillThere = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM users WHERE id = ?", Int::class.java, user)
+        assertEquals(1, stillThere, "the user row must survive the rejected delete")
+    }
+
+    @Test
+    fun `findOpenByUserIds returns open rows and excludes lifted, expired and boundary rows`() {
+        val admin = insertAdmin()
+        val now = Instant.now().truncatedTo(ChronoUnit.MICROS)
+
+        val suspendedUser = insertUser()
+        val openSuspension = insertSanction(suspendedUser, admin, "SUSPENSION", endsAt = now.plus(1, ChronoUnit.DAYS))
+
+        val bannedUser = insertUser()
+        val openBan = insertSanction(bannedUser, admin, "BAN")
+
+        val liftedUser = insertUser()
+        insertSanction(liftedUser, admin, "BAN", liftedAt = now.minus(1, ChronoUnit.HOURS))
+
+        val expiredUser = insertUser()
+        insertSanction(expiredUser, admin, "SUSPENSION", endsAt = now.minus(1, ChronoUnit.HOURS))
+
+        val boundaryUser = insertUser()
+        insertSanction(boundaryUser, admin, "SUSPENSION", endsAt = now)
+
+        val ids = listOf(suspendedUser, bannedUser, liftedUser, expiredUser, boundaryUser)
+        val open = userSanctionRepository.findOpenByUserIds(ids, now)
+
+        assertEquals(setOf(openSuspension, openBan), open.map { it.id }.toSet(), "only the two open rows are returned")
+        assertFalse(open.any { it.userId == boundaryUser }, "a suspension ending exactly at :now is expired")
+        assertTrue(
+            userSanctionRepository.findOpenByUserIds(listOf(boundaryUser), now.minusMillis(1)).isNotEmpty(),
+            "one instant before ends_at the same row is still open"
+        )
+    }
+
+    @Test
+    fun `truncate of both tables succeeds because no guard exists on them`() {
+        jdbcTemplate.execute("TRUNCATE TABLE user_sanctions")
+        jdbcTemplate.execute("TRUNCATE TABLE banned_emails")
+    }
+}
