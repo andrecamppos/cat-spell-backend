@@ -5,16 +5,16 @@ milestone_name: Admin Moderation
 current_phase: 20
 current_phase_name: Sanction Enforcement
 status: executing
-stopped_at: Completed 20-01-PLAN.md
-last_updated: "2026-12-11T16:22:08.656Z"
+stopped_at: Completed 20-02-PLAN.md
+last_updated: "2026-12-11T16:44:37.253Z"
 last_activity: 2026-12-11
 last_activity_desc: Phase 20 execution started
-state_head: 273581b68923f3b06ceace254f65b4fff1a57870
+state_head: 86bdf56627b44d5c1cff432af4f9a06193439e11
 progress:
   total_phases: 5
   completed_phases: 1
   total_plans: 25
-  completed_plans: 17
+  completed_plans: 18
   percent: 20
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 ## Current Position
 
 Phase: 20 (Sanction Enforcement) — EXECUTING
-Plan: 2 of 9
+Plan: 3 of 9
 Status: Ready to execute
 Last activity: 2026-12-11 — Phase 20 execution started
 
@@ -68,6 +68,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 19 P15 | 100min | 3 tasks | 4 files |
 | Phase 19 P16 | 80 min | 3 tasks | 3 files |
 | Phase 20 P01 | 13 min | 3 tasks | 12 files |
+| Phase 20 P02 | 17 min | 3 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -106,6 +107,8 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 19]: 19-15: sweeps derive routes from RequestMappingHandlerMapping; mutating admin routes must appear in the audit coverage table (equality enforced); signature tamper alters first signature char
 - [Phase 19]: [19-16] Docs consistency test compares the documented admin route set to the expected 16 by equality; OpenAPI 3.1 uses type arrays for nullable; the two admin secrets documented as required in every environment (no default)
 - [Phase 20]: [20-01] banned_emails stores only SHA-256 hex of the WaitlistEmailNormalizer-normalized email; user_sanctions.user_id has no cascade; reason_code is enum-only (no CHECK); active boundary is strict ends_at > :now supplied by the Clock
+- [Phase 20]: 20-02: gate expiry decided at read time from the Clock; strongest-row order is BAN, latest ends_at, newest starts_at, larger id
+- [Phase 20]: 20-02: ban is idempotent (returns existing open BAN); lift clears all open rows and releases the denylist row (A3); InteractionPolicy depends on BlockRepository to avoid a MatchService cycle
 
 ### Pending Todos
 
@@ -137,8 +140,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-11T16:22:08.405Z
-Stopped at: Completed 20-01-PLAN.md
+Last session: 2026-12-11T16:44:37.018Z
+Stopped at: Completed 20-02-PLAN.md
 Resume file: None
 
 ---
