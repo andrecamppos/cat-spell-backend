@@ -5,16 +5,16 @@ milestone_name: Admin Moderation
 current_phase: 19
 current_phase_name: Admin Identity & Audit
 status: executing
-stopped_at: Completed 19-07-PLAN.md
-last_updated: "2026-12-11T00:53:13.113Z"
+stopped_at: Completed 19-14-PLAN.md
+last_updated: "2026-12-11T08:38:50.451Z"
 last_activity: 2026-12-10
 last_activity_desc: Phase 19 execution started
-state_head: 26ce554c82500602435a9a174c8b6f53e58e25fb
+state_head: 6f572f21b53adf3cf4e5ccd5fe0b982a7c464e7d
 progress:
   total_phases: 5
   completed_phases: 0
   total_plans: 16
-  completed_plans: 13
+  completed_plans: 14
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 ## Current Position
 
 Phase: 19 (Admin Identity & Audit) — EXECUTING
-Plan: 14 of 16
+Plan: 15 of 16
 Status: Ready to execute
 Last activity: 2026-12-10 — Phase 19 execution started
 
@@ -64,6 +64,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 19 P11 | 35 min | 3 tasks | 4 files |
 | Phase 19 P12 | 22 min | 3 tasks | 6 files |
 | Phase 19 P07 | 78 min | 3 tasks | 14 files |
+| Phase 19 P14 | 45 min | 3 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -97,6 +98,8 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 19]: [19-12] Create trims, lowercases and shape-checks the email in the service (no @Email on the DTO); the mutual-disable loser is 409 LAST_ACTIVE_ADMIN or 401 when the winner committed before its filter check
 - [Phase 19]: Kept the invite and waitlist deny-by-default test classes, repurposed to prove the retired X-Admin-Token header (or no header) is 401 since no config switch remains
 - [Phase 19]: Credential-less admin 401 carries detail 'Authentication required' while a garbage bearer carries 'Not authorized'; tests assert each real body and compare unknown vs existing route bodies for enumeration safety
+- [Phase 19]: [19-14] Refresh claims the token atomically before any row read; reuse revokes only its session (REFRESH_REUSE) with one audit row written only when the revoke changed a row; refusals are a sealed value and the controller throws the 401 after commit
+- [Phase 19]: [19-14] Successful refreshes are not audited (RESEARCH question 4); a claimed token stays consumed even when its session turns out not live, so a later replay is a no-op rather than a spurious reuse row
 
 ### Pending Todos
 
@@ -128,8 +131,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-11T00:53:13.017Z
-Stopped at: Completed 19-07-PLAN.md
+Last session: 2026-12-11T08:38:50.347Z
+Stopped at: Completed 19-14-PLAN.md
 Resume file: None
 
 ---
