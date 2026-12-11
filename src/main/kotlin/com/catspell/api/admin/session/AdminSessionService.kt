@@ -6,6 +6,7 @@ import com.catspell.api.admin.audit.AdminAuditOutcome
 import com.catspell.api.admin.audit.AdminAuditService
 import com.catspell.api.admin.audit.AdminRequestMeta
 import com.catspell.api.admin.security.AdminJwtService
+import com.catspell.api.admin.security.AdminPrincipal
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
@@ -119,6 +120,27 @@ class AdminSessionService(
                 sessionId = sessionId
             )
         )
+    }
+
+    /**
+     * Ends the caller's own session (D-08, D-09): not reason-gated and only the current session, so the admin's other
+     * sessions keep working. The access token and the session's refresh tokens stop working at once because both are
+     * gated on the unrevoked session. The row is written only when this call performed the revocation, so a concurrent
+     * double logout leaves one row. No token text is audited.
+     */
+    @Transactional
+    fun logout(principal: AdminPrincipal, meta: AdminRequestMeta) {
+        val now = clock.instant()
+        if (sessionRepository.revokeSession(principal.sessionId, now, REASON_LOGOUT) == 1) {
+            auditService.record(
+                action = AdminAuditAction.ADMIN_LOGOUT,
+                outcome = AdminAuditOutcome.SUCCESS,
+                actorAdminId = principal.adminId,
+                meta = meta,
+                targetType = "SESSION",
+                targetId = principal.sessionId.toString()
+            )
+        }
     }
 
     /**

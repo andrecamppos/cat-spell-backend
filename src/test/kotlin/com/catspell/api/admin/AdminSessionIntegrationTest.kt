@@ -486,4 +486,138 @@ class AdminSessionIntegrationTest : BaseIntegrationTest() {
         assertNotNull(refreshTokenRepository.findByTokenHash("a".repeat(64)))
         assertNull(refreshTokenRepository.findByTokenHash("d".repeat(64)))
     }
+
+    // ---- Task 3: logout, validation and the evidence sweep ----
+
+    private fun logout(accessToken: String?): ResultActions {
+        val request = post("/api/admin/auth/logout")
+        if (accessToken != null) request.header("Authorization", support.bearer(accessToken))
+        return mockMvc.perform(request)
+    }
+
+    @Test
+    fun `logout revokes the current session audits once and kills both tokens at once`() {
+        val (admin, secret) = seedAdmin()
+        val s = login(admin, secret)
+
+        logout(s.accessToken).andExpect(status().isNoContent)
+
+        val session = sessionRow(s.sessionId)
+        assertEquals(support.clock.instant(), instantOf(session["revoked_at"]))
+        assertEquals("LOGOUT", session["revoked_reason"])
+        assertEquals(1, auditCount("ADMIN_LOGOUT"))
+        val row = latestAudit("ADMIN_LOGOUT")
+        assertEquals("SUCCESS", row["outcome"])
+        assertEquals(admin.id, row["actor_admin_id"])
+        assertEquals("SESSION", row["target_type"])
+        assertEquals(s.sessionId.toString(), row["target_id"])
+        assertNull(row["reason"])
+        operatorGet(s.accessToken).andExpect(status().isUnauthorized)
+        assertRefused(s.refreshToken)
+        assertEquals(0, auditCount("ADMIN_REFRESH_REUSE_DETECTED"), "refusing a logged-out session is not reuse")
+    }
+
+    @Test
+    fun `a second logout and a logout without a usable token are 401 and write no row`() {
+        val (admin, secret) = seedAdmin()
+        val s = login(admin, secret)
+        logout(s.accessToken).andExpect(status().isNoContent)
+        val before = count("admin_audit_log")
+
+        logout(s.accessToken).andExpect(status().isUnauthorized)
+        logout(null).andExpect(status().isUnauthorized)
+        val challenge = json(
+            mockMvc.perform(
+                post("/api/admin/auth/login").contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(mapOf("email" to admin.email, "password" to AdminTestSupport.DEFAULT_PASSWORD)))
+            ).andExpect(status().isOk)
+        )["challengeToken"].asText()
+        logout(challenge).andExpect(status().isUnauthorized)
+        logout("not-a-jwt").andExpect(status().isUnauthorized)
+
+        assertEquals(before, count("admin_audit_log"))
+        assertEquals(1, auditCount("ADMIN_LOGOUT"))
+    }
+
+    @Test
+    fun `logging out one session leaves the same admin's other session usable`() {
+        val (admin, secret) = seedAdmin()
+        val s1 = login(admin, secret)
+        val s2 = login(admin, secret)
+
+        logout(s1.accessToken).andExpect(status().isNoContent)
+
+        assertNull(sessionRow(s2.sessionId)["revoked_at"])
+        operatorGet(s2.accessToken).andExpect(status().isNotFound)
+        val rotated = json(refresh(s2.refreshToken).andExpect(status().isOk))
+        assertTrue(rotated["refreshToken"].asText().isNotBlank())
+        assertRefused(s1.refreshToken)
+    }
+
+    @Test
+    fun `refresh validation answers 400 without any database change`() {
+        val (admin, secret) = seedAdmin()
+        login(admin, secret)
+        val sessions = count("admin_sessions")
+        val tokens = count("admin_refresh_tokens")
+        val audit = count("admin_audit_log")
+
+        refresh(null).andExpect(status().isBadRequest)
+        mockMvc.perform(post("/api/admin/auth/refresh").contentType(MediaType.APPLICATION_JSON).content("""{"other":"x"}"""))
+            .andExpect(status().isBadRequest)
+        mockMvc.perform(post("/api/admin/auth/refresh").contentType(MediaType.APPLICATION_JSON).content("""{"refreshToken":null}"""))
+            .andExpect(status().isBadRequest)
+        refresh("").andExpect(status().isBadRequest)
+        refresh("   ").andExpect(status().isBadRequest)
+        refresh("x".repeat(257)).andExpect(status().isBadRequest)
+        mockMvc.perform(post("/api/admin/auth/refresh").contentType(MediaType.APPLICATION_JSON).content("{not json"))
+            .andExpect(status().isBadRequest)
+        mockMvc.perform(post("/api/admin/auth/refresh").contentType(MediaType.APPLICATION_JSON))
+            .andExpect(status().isBadRequest)
+
+        assertEquals(sessions, count("admin_sessions"))
+        assertEquals(tokens, count("admin_refresh_tokens"))
+        assertEquals(audit, count("admin_audit_log"))
+        refresh("x".repeat(256)).andExpect(status().isUnauthorized)
+    }
+
+    @Test
+    fun `no token or code from login refresh reuse and logout is stored in any admin column`() {
+        val (admin, secret) = seedAdmin()
+        val s = login(admin, secret)
+        val secrets = mutableListOf(s.accessToken, s.refreshToken)
+        val totpCodes = mutableListOf(support.totpCode(secret))
+
+        val first = json(refresh(s.refreshToken).andExpect(status().isOk))
+        secrets += listOf(first["accessToken"].asText(), first["refreshToken"].asText())
+        refresh(s.refreshToken).andExpect(status().isUnauthorized)
+
+        val s2 = login(admin, secret)
+        secrets += listOf(s2.accessToken, s2.refreshToken)
+        totpCodes += support.totpCode(secret)
+        val second = json(refresh(s2.refreshToken).andExpect(status().isOk))
+        secrets += listOf(second["accessToken"].asText(), second["refreshToken"].asText())
+        logout(second["accessToken"].asText()).andExpect(status().isNoContent)
+
+        val challenge = json(
+            mockMvc.perform(
+                post("/api/admin/auth/login").contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(mapOf("email" to admin.email, "password" to AdminTestSupport.DEFAULT_PASSWORD)))
+            ).andExpect(status().isOk)
+        )["challengeToken"].asText()
+        secrets += challenge
+
+        val everything = allAdminTablesText()
+        secrets.forEach { assertTrue(!everything.contains(it), "a credential leaked into the admin tables") }
+        // The refresh tokens live only as hashes, so the hash of each must be present exactly where expected.
+        assertTrue(everything.contains(sha256Hex(s.refreshToken)))
+        totpCodes.forEach { code ->
+            val columns = jdbcTemplate.queryForList("SELECT action, details, reason FROM admin_audit_log")
+                .flatMap { it.values }.filterIsInstance<String>()
+            assertTrue(columns.none { it.contains(code) }, "a TOTP code must not appear in audit text")
+        }
+        assertEquals(2, auditCount("ADMIN_LOGIN_SUCCESS"))
+        assertEquals(1, auditCount("ADMIN_REFRESH_REUSE_DETECTED"))
+        assertEquals(1, auditCount("ADMIN_LOGOUT"))
+    }
 }
