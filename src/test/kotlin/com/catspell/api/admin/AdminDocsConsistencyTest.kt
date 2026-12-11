@@ -1,5 +1,6 @@
 package com.catspell.api.admin
 
+import com.catspell.api.admin.audit.AdminAuditAction
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -49,5 +50,29 @@ class AdminDocsConsistencyTest {
         assertTrue(adminPlaceholders.isNotEmpty())
         assertTrue("ADMIN_JWT_SECRET" in adminPlaceholders) { "discovered: $adminPlaceholders" }
         assertTrue("RATE_LIMIT_ADMIN_API_CAPACITY" in adminPlaceholders) { "discovered: $adminPlaceholders" }
+    }
+
+    @Test
+    fun `every audit action appears in the documentation as a backticked token`() {
+        val missing = AdminAuditAction.entries.map { it.name }.filter { "`$it`" !in configurationDoc }
+        assertTrue(missing.isEmpty()) { "docs/CONFIGURATION.md does not describe audit actions: $missing" }
+    }
+
+    @Test
+    fun `the admin guide replaces the operator endpoints section`() {
+        val headings = Regex("""^#{2,4}\s+(.+)$""", RegexOption.MULTILINE)
+            .findAll(configurationDoc)
+            .map { it.value.trimStart('#').trim() }
+            .toList()
+        assertTrue(headings.any { it.startsWith("Admin Identity") }) { "no heading starting with 'Admin Identity'" }
+        assertFalse(headings.any { it == "Operator Endpoints" }) { "the retired 'Operator Endpoints' heading is still present" }
+    }
+
+    @Test
+    fun `the four rate-limit families are named in the families table`() {
+        val rows = configurationDoc.lines().filter { it.startsWith("|") }
+        listOf("Auth", "Waitlist join", "Operator auth", "Operator API").forEach { family ->
+            assertTrue(rows.any { it.startsWith("| $family |") }) { "no families table row for '$family'" }
+        }
     }
 }
