@@ -290,4 +290,112 @@ class SanctionChatMatchEnforcementIntegrationTest : BaseIntegrationTest() {
         actions.expire(b.id)
         assertEquals(1, chatService.deliverUnreadMessages(b.id), "pushes once the suspension has ended")
     }
+
+    // ---- (g) dormant matches vanish and return as the same rows ----
+
+    @Test
+    fun `a suspended peer match vanishes from the list and returns with the same id and matchedAt when it ends`() {
+        val a = user("g", "A")
+        val b = user("g", "B", "MALE")
+        val c = user("g", "C", "MALE")
+        val matchB = support.matchPair(a, b)
+        val matchC = support.matchPair(a, c)
+        val matchedAtBefore = matchedAt(matchB)
+        assertEquals(listOf(c.id, b.id), matchOrder(a.token), "baseline order is newest first")
+
+        actions.suspend(b.id)
+        assertEquals(listOf(c.id), matchOrder(a.token), "only C remains")
+        assertNull(matchRepository.findByUserPair(a.id, b.id)!!.endedAt, "match never touched while suspended")
+
+        actions.expire(b.id)
+        val after = matchIdsByOther(a.token)
+        assertEquals(matchB, after[b.id], "the SAME match id returns")
+        assertEquals(matchC, after[c.id])
+        assertEquals(matchedAtBefore, matchedAt(matchB), "matchedAt unchanged")
+        assertEquals(listOf(c.id, b.id), matchOrder(a.token), "original order restored")
+        assertNull(matchRepository.findByUserPair(a.id, b.id)!!.endedAt)
+    }
+
+    // ---- (h) a suspension deletes nothing ----
+
+    @Test
+    fun `a suspension leaves swipes, conversation and message rows unchanged`() {
+        val a = user("h", "A")
+        val b = user("h", "B", "MALE")
+        val matchId = support.matchPair(a, b)
+        chatService.sendMessage(a.id, SendMessageRequest(matchId = matchId, content = "hi"))
+        val swipes = swipeRows()
+        val conversations = conversationRows()
+        val messages = messageCount()
+
+        actions.suspend(b.id)
+
+        assertEquals(swipes, swipeRows(), "swipe rows untouched")
+        assertEquals(conversations, conversationRows(), "conversation rows untouched")
+        assertEquals(messages, messageCount(), "message rows untouched")
+        assertNull(matchRepository.findByUserPair(a.id, b.id)!!.endedAt)
+    }
+
+    // ---- (i) unmatch of a dormant match ----
+
+    @Test
+    fun `unmatch of a suspended peer answers 404 and leaves the match active until the suspension ends`() {
+        val a = user("i", "A")
+        val b = user("i", "B", "MALE")
+        support.matchPair(a, b)
+
+        actions.suspend(b.id)
+        mockMvc.perform(delete("/api/matches/${b.id}").header("Authorization", "Bearer ${a.token}"))
+            .andExpect(status().isNotFound)
+            .andExpect(jsonPath("$.detail").value("Match not found"))
+        assertNull(matchRepository.findByUserPair(a.id, b.id)!!.endedAt, "match row stays active")
+
+        actions.expire(b.id)
+        mockMvc.perform(delete("/api/matches/${b.id}").header("Authorization", "Bearer ${a.token}"))
+            .andExpect(status().is2xxSuccessful)
+        val ended = matchRepository.findByUserPair(a.id, b.id)!!
+        assertNotNull(ended.endedAt)
+        assertEquals("UNMATCH", ended.endedReason)
+    }
+
+    // ---- (j) ban is permanent; only a fresh mutual like returns the match ----
+
+    @Test
+    fun `a banned peer match stays ended after lift and only a fresh mutual like reactivates it`() {
+        val a = user("j", "A")
+        val b = user("j", "B", "MALE")
+        val matchId = support.matchPair(a, b)
+
+        actions.ban(b.id)
+        assertFalse(b.id in matchOrder(a.token), "banned peer omitted")
+        assertEquals("BAN", matchRepository.findByUserPair(a.id, b.id)!!.endedReason)
+
+        actions.lift(b.id)
+        assertFalse(b.id in matchOrder(a.token), "lifting restores nothing (D-04)")
+        assertNotNull(matchRepository.findByUserPair(a.id, b.id)!!.endedAt, "match stays ended")
+
+        val fresh = support.login(b.email)
+        val bAgain = b.copy(token = objectMapper.readTree(fresh.response.contentAsString)["accessToken"].asText())
+        assertEquals(matchId, support.matchPair(a, bAgain), "a fresh mutual like reactivates the same row")
+        assertTrue(b.id in matchOrder(a.token), "match is back after the fresh like")
+        assertNull(matchRepository.findByUserPair(a.id, b.id)!!.endedAt)
+    }
+
+    // ---- (k) a ban over an open suspension ----
+
+    @Test
+    fun `a ban applied over an open suspension leaves the match ended with reason BAN`() {
+        val a = user("k", "A")
+        val b = user("k", "B", "MALE")
+        support.matchPair(a, b)
+
+        actions.suspend(b.id)
+        assertFalse(b.id in matchOrder(a.token), "dormant while suspended")
+        actions.ban(b.id)
+
+        val ended = matchRepository.findByUserPair(a.id, b.id)!!
+        assertNotNull(ended.endedAt)
+        assertEquals("BAN", ended.endedReason)
+        assertFalse(b.id in matchOrder(a.token))
+    }
 }

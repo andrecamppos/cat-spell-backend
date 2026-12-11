@@ -9,6 +9,8 @@ import com.catspell.api.discovery.model.SwipeRepository
 import com.catspell.api.match.model.Match
 import com.catspell.api.match.model.MatchRepository
 import com.catspell.api.match.service.MatchService
+import com.catspell.api.common.exception.ResourceNotFoundException
+import com.catspell.api.moderation.service.InteractionPolicy
 import com.catspell.api.profile.model.UserPhotoRepository
 import com.catspell.api.profile.model.UserProfileRepository
 import com.catspell.api.push.event.MatchCreatedEvent
@@ -20,6 +22,7 @@ import io.mockk.verifyOrder
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.dao.DataIntegrityViolationException
 import java.time.Instant
@@ -42,6 +45,11 @@ class MatchServiceTest {
     private val messageRepository = mockk<MessageRepository>(relaxed = true)
     private val eventPublisher = mockk<ApplicationEventPublisher>(relaxed = true)
 
+    private val interactionPolicy = mockk<InteractionPolicy>(relaxed = true).apply {
+        every { restrictedAmong(any()) } returns emptySet()
+        every { isHidden(any(), any()) } returns false
+    }
+
     private val service = MatchService(
         matchRepository,
         userRepository,
@@ -51,7 +59,8 @@ class MatchServiceTest {
         catPhotoRepository,
         swipeRepository,
         messageRepository,
-        eventPublisher
+        eventPublisher,
+        interactionPolicy
     )
 
     private fun savedMatch(id: UUID): Match =
@@ -158,5 +167,45 @@ class MatchServiceTest {
         service.createMatch(a, b)
 
         verify(exactly = 0) { eventPublisher.publishEvent(any<MatchCreatedEvent>()) }
+    }
+
+    private fun matchWith(me: UUID, other: UUID): Match =
+        Match(
+            user1 = mockk<User> { every { id } returns me },
+            user2 = mockk<User> { every { id } returns other }
+        ).apply { id = UUID.randomUUID() }
+
+    @Test
+    fun `getMatches drops a match whose other participant is restricted and keeps the order`() {
+        val me = UUID.randomUUID()
+        val kept1 = UUID.randomUUID()
+        val dropped = UUID.randomUUID()
+        val kept2 = UUID.randomUUID()
+        val m1 = matchWith(me, kept1)
+        val m2 = matchWith(me, dropped)
+        val m3 = matchWith(me, kept2)
+        every { matchRepository.findByUser1IdOrUser2Id(me) } returns listOf(m1, m2, m3)
+        every { interactionPolicy.restrictedAmong(setOf(kept1, dropped, kept2)) } returns setOf(dropped)
+        every { userProfileRepository.findByUserId(any()) } returns null
+        every { userPhotoRepository.findByUserIdOrderByDisplayOrderAsc(any()) } returns emptyList()
+        every { catProfileRepository.findByUserId(any()) } returns emptyList()
+
+        val result = service.getMatches(me)
+
+        assertEquals(listOf(m1.id, m3.id), result.matches.map { it.matchId })
+        verify(exactly = 1) { interactionPolicy.restrictedAmong(any()) }
+    }
+
+    @Test
+    fun `unmatch of a hidden pair throws not found and has no side effect`() {
+        val me = UUID.randomUUID()
+        val other = UUID.randomUUID()
+        every { interactionPolicy.isHidden(me, other) } returns true
+
+        val ex = assertThrows<ResourceNotFoundException> { service.unmatch(me, other) }
+
+        assertEquals("Match not found", ex.message)
+        verify(exactly = 0) { swipeRepository.deleteSwipesBetween(any(), any()) }
+        verify(exactly = 0) { matchRepository.save(any()) }
     }
 }

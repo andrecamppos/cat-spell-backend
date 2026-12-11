@@ -7,6 +7,7 @@ import com.catspell.api.chat.model.MessageRepository
 import com.catspell.api.common.exception.ResourceNotFoundException
 import com.catspell.api.discovery.model.SwipeRepository
 import com.catspell.api.match.model.*
+import com.catspell.api.moderation.service.InteractionPolicy
 import com.catspell.api.profile.model.UserPhotoRepository
 import com.catspell.api.profile.model.UserProfileRepository
 import com.catspell.api.push.event.MatchCreatedEvent
@@ -27,7 +28,8 @@ class MatchService(
     private val catPhotoRepository: CatPhotoRepository,
     private val swipeRepository: SwipeRepository,
     private val messageRepository: MessageRepository,
-    private val eventPublisher: ApplicationEventPublisher
+    private val eventPublisher: ApplicationEventPublisher,
+    private val interactionPolicy: InteractionPolicy
 ) {
 
     @Transactional
@@ -90,10 +92,14 @@ class MatchService(
     /**
      * Participant-scoped unmatch: only an ACTIVE match the caller is part of can be torn down
      * (404 otherwise). Writes NO blocks row, so the pair can reappear in each other's feed
-     * afterward (MOD-05, D-06, D-09).
+     * afterward (MOD-05, D-06, D-09). A dormant match with a restricted peer (or a blocked one) answers the same
+     * 404 and stays untouched, so nothing about the sanction is disclosed (Phase 20 D-05).
      */
     @Transactional
     fun unmatch(userId: UUID, targetUserId: UUID) {
+        if (interactionPolicy.isHidden(userId, targetUserId)) {
+            throw ResourceNotFoundException("Match not found")
+        }
         val match = matchRepository.findByUserPair(userId, targetUserId)
         if (match == null || match.endedAt != null) {
             throw ResourceNotFoundException("Match not found")
@@ -109,10 +115,15 @@ class MatchService(
 
     @Transactional(readOnly = true)
     fun getMatches(userId: UUID): MatchListResponse {
-        val matches = matchRepository.findByUser1IdOrUser2Id(userId)
+        val allMatches = matchRepository.findByUser1IdOrUser2Id(userId)
+
+        // A suspension keeps the match ACTIVE and dormant: omit matches whose other participant is restricted with one
+        // set-based policy call, keeping the matchedAt DESC order, so the same rows reappear when it ends (D-05).
+        val restricted = interactionPolicy.restrictedAmong(allMatches.map { otherParticipant(it, userId) }.toSet())
+        val matches = allMatches.filter { otherParticipant(it, userId) !in restricted }
 
         val responses = matches.map { match ->
-            val otherId = if (match.user1.id == userId) match.user2.id!! else match.user1.id!!
+            val otherId = otherParticipant(match, userId)
 
             val otherProfile = userProfileRepository.findByUserId(otherId)
             val otherPhotoThumbnail = userPhotoRepository.findByUserIdOrderByDisplayOrderAsc(otherId)
@@ -142,4 +153,7 @@ class MatchService(
 
         return MatchListResponse(matches = responses)
     }
+
+    private fun otherParticipant(match: Match, userId: UUID): UUID =
+        if (match.user1.id == userId) match.user2.id!! else match.user1.id!!
 }
