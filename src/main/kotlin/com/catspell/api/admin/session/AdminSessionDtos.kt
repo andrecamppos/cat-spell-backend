@@ -1,5 +1,7 @@
 package com.catspell.api.admin.session
 
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Size
 import java.time.Instant
 import java.util.UUID
 
@@ -30,4 +32,15 @@ fun AdminSessionTokens.toResponse(): AdminSessionResponse = AdminSessionResponse
     accessTokenExpiresAt = accessTokenExpiresAt,
     refreshToken = refreshToken,
     sessionExpiresAt = sessionExpiresAt
+)
+
+/**
+ * Body of `POST /api/admin/auth/refresh` (D-14). Nullable so a missing field is a validation 400, not a
+ * deserialization failure. The 256-character bound is far above a real token (43 characters) and keeps a hash input
+ * small.
+ */
+data class AdminRefreshRequest(
+    @field:NotBlank
+    @field:Size(max = 256)
+    val refreshToken: String? = null
 )
