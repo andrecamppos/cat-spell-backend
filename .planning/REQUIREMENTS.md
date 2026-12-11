@@ -11,9 +11,9 @@
 - [x] **ADM-08**: First admin is bootstrapped idempotently from environment variables. Admin login is rate-limited and locks out after repeated failures.
 - [x] **ADM-09**: Admin session is a 15-minute access token plus a rotating hashed refresh token with an 8-hour absolute cap. Disabling an admin takes effect on their next request.
 - [x] **ADM-10**: Admin login requires TOTP as a second step. Codes are replay-protected and the secret is encrypted at rest.
-- [ ] **ADM-11**: The legacy `X-Admin-Token` is retired. The invite and waitlist admin endpoints move to admin JWT auth at the same URLs.
+- [x] **ADM-11**: The legacy `X-Admin-Token` is retired. The invite and waitlist admin endpoints move to admin JWT auth at the same URLs.
 - [x] **ADM-12**: Every admin mutation and every admin login (success or failure) writes an append-only audit row in the same transaction. A mandatory reason is required on actions.
-- [ ] **ADM-13**: Admin can list and filter the audit log.
+- [x] **ADM-13**: Admin can list and filter the audit log.
 
 ### Sanctions (SANC)
 
@@ -72,9 +72,9 @@
 | ADM-08 | Phase 19 | Complete |
 | ADM-09 | Phase 19 | Complete |
 | ADM-10 | Phase 19 | Complete |
-| ADM-11 | Phase 19 | Pending |
+| ADM-11 | Phase 19 | Complete |
 | ADM-12 | Phase 19 | Complete |
-| ADM-13 | Phase 19 | Pending |
+| ADM-13 | Phase 19 | Complete |
 | SANC-02 | Phase 20 | Pending |
 | SANC-03 | Phase 20 | Pending |
 | SANC-04 | Phase 20 | Pending |
