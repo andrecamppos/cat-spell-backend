@@ -39,7 +39,8 @@ class SelfReportException(message: String = "Cannot report yourself") : RuntimeE
 // exception so the responses are byte-indistinguishable (D-10, INV-04 enumeration safety).
 class InviteRequiredException(message: String = "A valid invite is required to sign up") : RuntimeException(message)
 
-// Admin issuance shared-secret failure → generic 401 with no hint about token correctness (D-03).
+// Generic admin 401 (D-03): unknown account, wrong password or code, locked account, invalid refresh. One type and one
+// body so no failure reveals which check failed.
 class AdminAuthException(message: String = "Not authorized") : RuntimeException(message)
 
 // Waitlist conversion of an entry that is not CONFIRMED (still PENDING, already INVITED, or lost a race) → 409 (D-10).

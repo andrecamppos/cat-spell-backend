@@ -60,7 +60,6 @@ app:
     minimum-age: ${AGE_MINIMUM_AGE:18}
   invite:
     enabled: ${INVITE_ENABLED:false}
-    admin-token: ${INVITE_ADMIN_TOKEN:}   # deny-by-default when blank; NO guessable dev default; blank = operator endpoints disabled; otherwise >= 32 chars or startup fails (D-13)
   waitlist:
     confirm-url: ${WAITLIST_CONFIRM_URL:http://localhost:8080/api/waitlist/confirm}
     confirm-success-url: ${WAITLIST_CONFIRM_SUCCESS_URL:http://localhost:3000/waitlist/confirmed}   # web landing-page URL (D-01/D-02)

@@ -84,7 +84,8 @@ class GlobalExceptionHandler : ResponseEntityExceptionHandler() {
 
     @ExceptionHandler(AdminAuthException::class)
     fun handleAdminAuth(ex: AdminAuthException): ProblemDetail {
-        // Generic 401 — no `code` property that hints whether the token was missing, malformed, or wrong (D-03).
+        // Generic admin 401 — no `code` property that hints whether the account was unknown, the password or code was
+        // wrong, the account was locked, or the refresh token was invalid (D-03).
         val problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, "Not authorized")
         problem.title = "Unauthorized"
         return problem
