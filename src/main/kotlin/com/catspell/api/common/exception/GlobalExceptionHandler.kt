@@ -1,5 +1,6 @@
 package com.catspell.api.common.exception
 
+import com.catspell.api.common.security.AccountRestrictionProblem
 import jakarta.validation.ConstraintViolationException
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
@@ -69,6 +70,18 @@ class GlobalExceptionHandler : ResponseEntityExceptionHandler() {
         val problem = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, ex.message ?: "Email address not verified")
         problem.title = "Forbidden"
         problem.setProperty("code", "EMAIL_NOT_VERIFIED")
+        return problem
+    }
+
+    @ExceptionHandler(AccountRestrictedException::class)
+    fun handleAccountRestricted(ex: AccountRestrictedException): ProblemDetail {
+        // Same keys as the JwtAuthenticationFilter writer (AccountRestrictionProblem). No free-text reason, report id or
+        // reporter identity is ever included.
+        val problem = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, AccountRestrictionProblem.detail(ex.type))
+        problem.title = "Forbidden"
+        AccountRestrictionProblem.properties(ex.type, ex.reasonCode, ex.endsAt).forEach { (key, value) ->
+            problem.setProperty(key, value)
+        }
         return problem
     }
 

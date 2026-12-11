@@ -1,5 +1,10 @@
 package com.catspell.api.common.exception
 
+import com.catspell.api.moderation.model.SanctionReasonCode
+import com.catspell.api.moderation.model.SanctionType
+import com.catspell.api.moderation.service.ActiveRestriction
+import java.time.Instant
+
 class DuplicateEmailException(message: String = "Email already registered") : RuntimeException(message)
 
 class InvalidCredentialsException(message: String = "Invalid credentials") : RuntimeException(message)
@@ -7,6 +12,16 @@ class InvalidCredentialsException(message: String = "Invalid credentials") : Run
 class InvalidTokenException(message: String = "Invalid or expired token") : RuntimeException(message)
 
 class EmailNotVerifiedException(message: String = "Email address not verified") : RuntimeException(message)
+
+// A sanctioned account (or a denied email on register) is refused with 403 ACCOUNT_SUSPENDED / ACCOUNT_BANNED. The reason
+// code and end date are nullable because a denied email has no sanction row to quote. Never carries free-text reasons.
+class AccountRestrictedException(
+    val type: SanctionType,
+    val reasonCode: SanctionReasonCode? = null,
+    val endsAt: Instant? = null
+) : RuntimeException("Account restricted") {
+    constructor(restriction: ActiveRestriction) : this(restriction.type, restriction.reasonCode, restriction.endsAt)
+}
 
 class UnderMinimumAgeException(message: String = "You must be at least 18 years old to sign up") : RuntimeException(message)
 

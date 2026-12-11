@@ -1,6 +1,7 @@
 package com.catspell.api.auth.service
 
 import com.catspell.api.auth.model.*
+import com.catspell.api.common.exception.AccountRestrictedException
 import com.catspell.api.common.exception.DuplicateEmailException
 import com.catspell.api.common.exception.EmailNotVerifiedException
 import com.catspell.api.common.exception.InvalidCredentialsException
@@ -8,6 +9,9 @@ import com.catspell.api.common.exception.InvalidCurrentPasswordException
 import com.catspell.api.common.exception.InvalidTokenException
 import com.catspell.api.common.exception.ResourceNotFoundException
 import com.catspell.api.common.security.JwtService
+import com.catspell.api.moderation.model.SanctionType
+import com.catspell.api.moderation.service.AccountAccessGate
+import com.catspell.api.moderation.service.BannedEmailService
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
@@ -30,6 +34,8 @@ class AuthService(
     private val inviteService: com.catspell.api.invite.service.InviteService,
     private val passwordEncoder: PasswordEncoder,
     private val jwtService: JwtService,
+    private val accountAccessGate: AccountAccessGate,
+    private val bannedEmailService: BannedEmailService,
     @Value("\${jwt.refresh-token-expiry-days:30}") private val refreshTokenExpiryDays: Long,
     @Value("\${app.invite.enabled:false}") private val inviteEnabled: Boolean
 ) {
@@ -75,6 +81,11 @@ class AuthService(
         if (!passwordEncoder.matches(request.password, user.passwordHash)) {
             throw InvalidCredentialsException()
         }
+
+        // Sanction gate (SANC-02, D-01): only after the password matched, so an unknown email or a wrong password stays a
+        // generic 401 and sanction status is never revealed to someone who does not know the password. It runs before
+        // EMAIL_NOT_VERIFIED (A5) and before any token is minted.
+        accountAccessGate.restrictionOf(user.id!!)?.let { throw AccountRestrictedException(it) }
 
         // Login hard-gate (VERIFY-03, D-03): evaluated AFTER the password check so an unknown email or a
         // wrong password still yields a generic 401; only a correct-password-but-unverified attempt reveals
