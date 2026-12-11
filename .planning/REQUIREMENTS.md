@@ -7,7 +7,7 @@
 
 ### Admin Identity (ADM)
 
-- [ ] **ADM-01**: Admins authenticate with credentials separate from app users: own table, own JWT key, issuer and audience. An app JWT is rejected on admin routes and an admin JWT on user routes.
+- [x] **ADM-01**: Admins authenticate with credentials separate from app users: own table, own JWT key, issuer and audience. An app JWT is rejected on admin routes and an admin JWT on user routes.
 - [x] **ADM-08**: First admin is bootstrapped idempotently from environment variables. Admin login is rate-limited and locks out after repeated failures.
 - [x] **ADM-09**: Admin session is a 15-minute access token plus a rotating hashed refresh token with an 8-hour absolute cap. Disabling an admin takes effect on their next request.
 - [x] **ADM-10**: Admin login requires TOTP as a second step. Codes are replay-protected and the secret is encrypted at rest.
@@ -68,7 +68,7 @@
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| ADM-01 | Phase 19 | Pending |
+| ADM-01 | Phase 19 | Complete |
 | ADM-08 | Phase 19 | Complete |
 | ADM-09 | Phase 19 | Complete |
 | ADM-10 | Phase 19 | Complete |

@@ -4,17 +4,17 @@ milestone: v2.3
 milestone_name: Admin Moderation
 current_phase: 19
 current_phase_name: Admin Identity & Audit
-status: executing
-stopped_at: Completed 19-15-PLAN.md
-last_updated: "2026-12-11T10:06:14.425Z"
+status: verifying
+stopped_at: Completed 19-16-PLAN.md
+last_updated: "2026-12-11T11:47:57.068Z"
 last_activity: 2026-12-10
 last_activity_desc: Phase 19 execution started
-state_head: f4e7147f75eab1b5b91a4348aadf0f6110139bfa
+state_head: 044eead81b4ee833d0ac5992751de22535759609
 progress:
   total_phases: 5
   completed_phases: 0
   total_plans: 16
-  completed_plans: 15
+  completed_plans: 16
   percent: 0
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 
 Phase: 19 (Admin Identity & Audit) — EXECUTING
 Plan: 16 of 16
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-10 — Phase 19 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -66,6 +66,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 19 P07 | 78 min | 3 tasks | 14 files |
 | Phase 19 P14 | 45 min | 3 tasks | 4 files |
 | Phase 19 P15 | 100min | 3 tasks | 4 files |
+| Phase 19 P16 | 80 min | 3 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -102,6 +103,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 19]: [19-14] Refresh claims the token atomically before any row read; reuse revokes only its session (REFRESH_REUSE) with one audit row written only when the revoke changed a row; refusals are a sealed value and the controller throws the 401 after commit
 - [Phase 19]: [19-14] Successful refreshes are not audited (RESEARCH question 4); a claimed token stays consumed even when its session turns out not live, so a later replay is a no-op rather than a spurious reuse row
 - [Phase 19]: 19-15: sweeps derive routes from RequestMappingHandlerMapping; mutating admin routes must appear in the audit coverage table (equality enforced); signature tamper alters first signature char
+- [Phase 19]: [19-16] Docs consistency test compares the documented admin route set to the expected 16 by equality; OpenAPI 3.1 uses type arrays for nullable; the two admin secrets documented as required in every environment (no default)
 
 ### Pending Todos
 
@@ -133,8 +135,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-11T10:06:14.298Z
-Stopped at: Completed 19-15-PLAN.md
+Last session: 2026-12-11T11:47:56.935Z
+Stopped at: Completed 19-16-PLAN.md
 Resume file: None
 
 ---
