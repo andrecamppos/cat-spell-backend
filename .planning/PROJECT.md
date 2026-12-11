@@ -14,6 +14,16 @@ Cat-preferred discovery — users with cats show cat-first (fall for the cat, th
 
 **Previously shipped:** v2.1 Account Recovery & Email Verification (2026-08-24), v2.0 Push Notifications (2026-07-30), v1.1 Mixed Discovery (2026-06-23), v1.0 MVP Backend (2026-06-16).
 
+## Current Milestone: v2.3 Admin Moderation
+
+**Goal:** Operators can moderate reported users and uploaded photos through separate admin accounts, replacing email-only reports and the shared `X-Admin-Token`.
+
+**Target features:**
+- Separate admin accounts and authentication (not a role flag on app users), with an audit log of admin actions
+- Reports triage queue (status, resolution) building on Phase 14 reports
+- Post-moderation photo review queue (photos stay visible immediately; reviewed afterward)
+- Admin actions: remove photo, suspend user, ban user, each notifying the affected user with a reason
+
 ## Next Milestone Goals
 
 Not yet defined. Start it with `/gsd-new-milestone`, which continues phase numbering from Phase 19. Candidates from Active:
@@ -77,6 +87,7 @@ Not yet defined. Start it with `/gsd-new-milestone`, which continues phase numbe
   - v2.2 (Phase 18) [hardens MOD-02, MOD-03, INV-02, WAIT-01..WAIT-04]
 
 ### Active
+- [ ] Admin moderation — separate admin accounts, reports triage queue, post-moderation photo review, remove photo / suspend / ban with user notification (v2.3)
 - [ ] Cat compatibility scoring (temperament, energy, indoor/outdoor)
 - [ ] Lifestyle signal scoring from cat ownership patterns
 - [ ] Primary/featured cat designation for swipe feed
@@ -90,7 +101,6 @@ Not yet defined. Start it with `/gsd-new-milestone`, which continues phase numbe
 ### Out of Scope
 
 - Mobile app — separate project/repo
-- Admin moderation panel — reports go to the operator by email and operator actions use `X-Admin-Token` endpoints; revisit when report volume warrants it
 - OAuth/social login — v2 (email+password sufficient for MVP)
 - Chat media sharing — v2 (text-only proven sufficient)
 - Payment/subscription features — v2 (premature before community)
@@ -175,4 +185,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-10-05 after v2.2 milestone*
+*Last updated: 2026-12-10 after v2.3 milestone start*

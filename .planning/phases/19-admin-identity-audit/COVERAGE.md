@@ -1,0 +1,1 @@
+No external API integration: Phase 19 adds first-party REST endpoints (`/api/admin/**`), PostgreSQL tables (Flyway V26), JWT/TOTP logic and an append-only audit log inside this service; it consumes no third-party API, SDK or webhook (the detector fired only on the word "endpoint" in the decisions text, and the existing EmailSender seam is not touched).

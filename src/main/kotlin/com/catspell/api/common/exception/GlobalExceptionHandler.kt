@@ -84,7 +84,8 @@ class GlobalExceptionHandler : ResponseEntityExceptionHandler() {
 
     @ExceptionHandler(AdminAuthException::class)
     fun handleAdminAuth(ex: AdminAuthException): ProblemDetail {
-        // Generic 401 — no `code` property that hints whether the token was missing, malformed, or wrong (D-03).
+        // Generic admin 401 — no `code` property that hints whether the account was unknown, the password or code was
+        // wrong, the account was locked, or the refresh token was invalid (D-03).
         val problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, "Not authorized")
         problem.title = "Unauthorized"
         return problem
@@ -96,6 +97,15 @@ class GlobalExceptionHandler : ResponseEntityExceptionHandler() {
         val problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.message ?: "Waitlist entry is not awaiting an invite")
         problem.title = "Conflict"
         problem.setProperty("code", "WAITLIST_ENTRY_NOT_CONVERTIBLE")
+        return problem
+    }
+
+    @ExceptionHandler(AdminConflictException::class)
+    fun handleAdminConflict(ex: AdminConflictException): ProblemDetail {
+        // Business rejection of an admin-management action; the transaction rolled back and nothing was audited.
+        val problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.message ?: "Conflict")
+        problem.title = "Conflict"
+        problem.setProperty("code", ex.code)
         return problem
     }
 

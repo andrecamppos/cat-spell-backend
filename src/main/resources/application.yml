@@ -42,7 +42,8 @@ email:
 rate-limit:
   capacity: ${RATE_LIMIT_CAPACITY:10}   # auth endpoints: requests per client IP per minute
   waitlist-capacity: ${RATE_LIMIT_WAITLIST_CAPACITY:10}   # POST /api/waitlist: requests per client IP per minute
-  admin-capacity: ${RATE_LIMIT_ADMIN_CAPACITY:5}   # every /api/admin request, any method: per client IP per minute
+  admin-capacity: ${RATE_LIMIT_ADMIN_CAPACITY:5}   # /api/admin/auth/* only (login, TOTP), any method: per client IP per minute
+  admin-api-capacity: ${RATE_LIMIT_ADMIN_API_CAPACITY:120}   # every other /api/admin path: per client IP per minute
   max-tracked-keys: ${RATE_LIMIT_MAX_TRACKED_KEYS:100000}   # max keys held per bucket store; idle keys expire after one window
   trusted-proxies: "${RATE_LIMIT_TRUSTED_PROXIES:127.0.0.1,::1}"   # peers allowed to set X-Forwarded-For: exact IPs or CIDR, comma-separated (see docs/CONFIGURATION.md)
 
@@ -59,7 +60,6 @@ app:
     minimum-age: ${AGE_MINIMUM_AGE:18}
   invite:
     enabled: ${INVITE_ENABLED:false}
-    admin-token: ${INVITE_ADMIN_TOKEN:}   # deny-by-default when blank; NO guessable dev default; blank = operator endpoints disabled; otherwise >= 32 chars or startup fails (D-13)
   waitlist:
     confirm-url: ${WAITLIST_CONFIRM_URL:http://localhost:8080/api/waitlist/confirm}
     confirm-success-url: ${WAITLIST_CONFIRM_SUCCESS_URL:http://localhost:3000/waitlist/confirmed}   # web landing-page URL (D-01/D-02)
@@ -71,6 +71,14 @@ app:
     invite-url: ${WAITLIST_INVITE_URL:catspell://register}
     invite-send-timeout-ms: ${WAITLIST_INVITE_SEND_TIMEOUT_MS:10000}   # max wait for the convert invite email; must be > 0 (D-10)
     allowed-origins: ${WAITLIST_ALLOWED_ORIGINS:}   # blank = no CORS (server-to-server only)
+  admin:
+    jwt-secret: ${ADMIN_JWT_SECRET:}   # base64 text of >= 64 bytes, different from jwt.secret; NO default, startup fails when unset or weak
+    totp-encryption-key: ${ADMIN_TOTP_ENCRYPTION_KEY:}   # base64 text of exactly 32 bytes (AES-256-GCM key for TOTP secrets at rest); NO default
+    allowed-origins: ${ADMIN_ALLOWED_ORIGINS:}   # operator panel origins for admin CORS; blank = admin CORS denied
+    bootstrap-email: ${ADMIN_BOOTSTRAP_EMAIL:}   # first-admin bootstrap email; blank = bootstrap disabled
+    bootstrap-password: ${ADMIN_BOOTSTRAP_PASSWORD:}   # first-admin temporary password; blank = bootstrap disabled
+    recovery-totp-email: ${ADMIN_RECOVERY_TOTP_EMAIL:}   # admin whose TOTP is reset at startup; blank = recovery disabled
+    recovery-request-id: ${ADMIN_RECOVERY_REQUEST_ID:}   # one-shot id so a TOTP reset applies at most once; blank = recovery disabled
 
 springdoc:
   api-docs:

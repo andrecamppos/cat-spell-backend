@@ -52,6 +52,7 @@ dependencies {
     implementation("com.bucket4j:bucket4j-core:8.10.1")
     implementation("com.github.ben-manes.caffeine:caffeine") // version managed by the Spring Boot BOM (D-18)
     implementation("com.google.firebase:firebase-admin:9.9.0")
+    implementation("commons-codec:commons-codec") // version managed by the Spring Boot BOM (Base32 for TOTP)
     runtimeOnly("org.postgresql:postgresql")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")

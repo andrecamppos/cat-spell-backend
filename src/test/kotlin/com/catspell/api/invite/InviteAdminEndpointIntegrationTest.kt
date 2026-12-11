@@ -1,16 +1,19 @@
 package com.catspell.api.invite
 
 import com.catspell.api.BaseIntegrationTest
-import com.catspell.api.TEST_ADMIN_TOKEN
+import com.catspell.api.admin.AdminTestConfig
+import com.catspell.api.admin.AdminTestSupport
 import com.catspell.api.auth.model.User
 import com.catspell.api.auth.model.UserRepository
 import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.context.annotation.Import
+import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
-import org.springframework.test.context.TestPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.*
@@ -20,17 +23,21 @@ import java.util.HexFormat
 import java.util.UUID
 
 /**
- * Proves INV-02 issuance + referrer validation with a CONFIGURED admin token. The shared-secret header is the
- * sole access barrier (the route is permitAll).
+ * Proves INV-02 issuance + referrer validation on the admin JWT chain (ADM-11). The admin bearer token is the sole
+ * access barrier; the retired shared-secret header opens nothing.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
-@TestPropertySource(properties = ["app.invite.admin-token=$TEST_ADMIN_TOKEN"])
+@Import(AdminTestConfig::class)
 class InviteAdminEndpointIntegrationTest : BaseIntegrationTest() {
 
     @Autowired lateinit var mockMvc: MockMvc
     @Autowired lateinit var objectMapper: ObjectMapper
     @Autowired lateinit var userRepository: UserRepository
+    @Autowired lateinit var adminTestSupport: AdminTestSupport
+
+    @BeforeEach
+    fun resetAdminClock() = adminTestSupport.resetClock()
 
     private fun inviteCount(): Int =
         jdbcTemplate.queryForObject("SELECT COUNT(*) FROM invites", Int::class.java)!!
@@ -38,13 +45,15 @@ class InviteAdminEndpointIntegrationTest : BaseIntegrationTest() {
     private fun sha256Hex(s: String): String =
         HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8)))
 
+    private fun bearer(): String = adminTestSupport.bearer(adminTestSupport.authenticated().token)
+
     @Test
-    fun `correct token issues 201 with a code stored hashed`() {
+    fun `admin bearer issues 201 with a code stored hashed`() {
         val result = mockMvc.perform(
             post("/api/admin/invites")
-                .header("X-Admin-Token", TEST_ADMIN_TOKEN)
+                .header(HttpHeaders.AUTHORIZATION, bearer())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{}")
+                .content("""{"reason":"integration test"}""")
         )
             .andExpect(status().isCreated)
             .andExpect(jsonPath("$.code").isNotEmpty)
@@ -57,12 +66,12 @@ class InviteAdminEndpointIntegrationTest : BaseIntegrationTest() {
     }
 
     @Test
-    fun `wrong token returns 401 and writes no invite`() {
+    fun `garbage bearer returns 401 and writes no invite`() {
         mockMvc.perform(
             post("/api/admin/invites")
-                .header("X-Admin-Token", "wrong-secret")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer not-a-real-token")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{}")
+                .content("""{"reason":"integration test"}""")
         )
             .andExpect(status().isUnauthorized)
 
@@ -70,11 +79,24 @@ class InviteAdminEndpointIntegrationTest : BaseIntegrationTest() {
     }
 
     @Test
-    fun `missing token returns 401 and writes no invite`() {
+    fun `missing authorization returns 401 and writes no invite`() {
         mockMvc.perform(
             post("/api/admin/invites")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{}")
+                .content("""{"reason":"integration test"}""")
+        )
+            .andExpect(status().isUnauthorized)
+
+        assertEquals(0, inviteCount())
+    }
+
+    @Test
+    fun `the retired shared-secret header alone returns 401 and writes no invite`() {
+        mockMvc.perform(
+            post("/api/admin/invites")
+                .header("X-Admin-Token", "a".repeat(34))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"reason":"integration test"}""")
         )
             .andExpect(status().isUnauthorized)
 
@@ -85,9 +107,9 @@ class InviteAdminEndpointIntegrationTest : BaseIntegrationTest() {
     fun `unknown referrerUserId returns 400 and writes no invite`() {
         mockMvc.perform(
             post("/api/admin/invites")
-                .header("X-Admin-Token", TEST_ADMIN_TOKEN)
+                .header(HttpHeaders.AUTHORIZATION, bearer())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"referrerUserId":"${UUID.randomUUID()}"}""")
+                .content("""{"reason":"integration test","referrerUserId":"${UUID.randomUUID()}"}""")
         )
             .andExpect(status().isBadRequest)
 
@@ -99,9 +121,9 @@ class InviteAdminEndpointIntegrationTest : BaseIntegrationTest() {
         val referrer = userRepository.save(User(email = "admin-referrer@example.com", passwordHash = "hash"))
         mockMvc.perform(
             post("/api/admin/invites")
-                .header("X-Admin-Token", TEST_ADMIN_TOKEN)
+                .header(HttpHeaders.AUTHORIZATION, bearer())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"referrerUserId":"${referrer.id}"}""")
+                .content("""{"reason":"integration test","referrerUserId":"${referrer.id}"}""")
         )
             .andExpect(status().isCreated)
             .andExpect(jsonPath("$.code").isNotEmpty)
@@ -111,12 +133,11 @@ class InviteAdminEndpointIntegrationTest : BaseIntegrationTest() {
 }
 
 /**
- * Proves deny-by-default (Pitfall 4): with a blank/unset app.invite.admin-token, the permitAll route denies
- * EVERY request regardless of the header, and mints nothing.
+ * Proves no unauthenticated variant can issue an invite. There is no configuration switch left to disable the
+ * operator route: the only way in is a live admin session.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
-@TestPropertySource(properties = ["app.invite.admin-token="])
 class InviteAdminEndpointIntegrationTestDenyByDefault : BaseIntegrationTest() {
 
     @Autowired lateinit var mockMvc: MockMvc
@@ -125,7 +146,7 @@ class InviteAdminEndpointIntegrationTestDenyByDefault : BaseIntegrationTest() {
         jdbcTemplate.queryForObject("SELECT COUNT(*) FROM invites", Int::class.java)!!
 
     @Test
-    fun `any post is 401 when admin-token is blank even with a header`() {
+    fun `any post is 401 with only the retired header`() {
         mockMvc.perform(
             post("/api/admin/invites")
                 .header("X-Admin-Token", "anything")
@@ -138,7 +159,7 @@ class InviteAdminEndpointIntegrationTestDenyByDefault : BaseIntegrationTest() {
     }
 
     @Test
-    fun `post with no header is 401 when admin-token is blank`() {
+    fun `post with no header is 401`() {
         mockMvc.perform(
             post("/api/admin/invites")
                 .contentType(MediaType.APPLICATION_JSON)

@@ -1,125 +1,120 @@
 ---
 gsd_state_version: "1.0"
-milestone: v2.2
-status: completed
-stopped_at: Phase 18 complete — all phases complete
-last_updated: "2026-11-27T13:09:41.920Z"
-last_activity: 2026-11-23
-last_activity_desc: Milestone v2.2 completed and archived
-state_head: 5d4c63959f2dd73d5ef5c637d41f700f7fbcefec
-milestone_name: Safety, Moderation & Gated Access
-current_phase: 18
-current_phase_name: "Address tech debt: post-block redelivery + waitlist review warnings"
+milestone: v2.3
+milestone_name: Admin Moderation
+current_phase: 20
+current_phase_name: Sanction Enforcement
+status: "Phase 19 shipped — PR #22"
+stopped_at: Phase 19 complete, ready to plan Phase 20
+last_updated: "2026-12-11T14:53:58.417Z"
+last_activity: 2026-12-11
+state_head: 21911bc3e797e63b0393546c288a7200d5fbb996
 progress:
-  total_phases: 6
-  completed_phases: 6
-  total_plans: 35
-  completed_plans: 35
+  total_phases: 5
+  completed_phases: 1
+  total_plans: 16
+  completed_plans: 16
+  percent: 4
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-10-05 after v2.2 milestone)
+See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 
 **Core value:** Cat-preferred discovery — cat cards for cat owners, human cards for cat lovers without cats.
-**Current focus:** Planning next milestone (v2.2 shipped 2026-10-05)
-
-## Milestone v1.0 — MVP Backend
-
-**Status:** All phases complete
-See `.planning/milestones/v1.0-ROADMAP.md` for archived phase details.
-
-## Milestone v1.1 — Mixed Discovery
-
-**Status:** ✅ Milestone complete (shipped 2026-06-23)
-See `.planning/milestones/v1.1-ROADMAP.md` for archived phase details.
-
-**Stats:** 1 phase, 2 plans, 180 tests, 8,880 LOC Kotlin
-
-## Milestone v2.0 — Push Notifications
-
-**Status:** ✅ Milestone complete (shipped 2026-07-30)
-See `.planning/milestones/v2.0-ROADMAP.md` for archived phase details.
-
-**Stats:** 2 phases (8-9), 6 plans, 221 tests, 10,608 LOC Kotlin
-
-## Milestone v2.1 — Account Recovery & Email Verification
-
-**Status:** ✅ Milestone complete (shipped 2026-08-24)
-See `.planning/milestones/v2.1-ROADMAP.md` for archived phase details.
-
-**Stats:** 3 phases (10-12), 14 plans, 260 tests, 12,774 LOC Kotlin
-
-## Milestone v2.2 — Safety, Moderation & Gated Access
-
-**Status:** ✅ Milestone complete (shipped 2026-10-05, override closeout)
-See `.planning/milestones/v2.2-ROADMAP.md` for archived phase details.
-
-**Stats:** 6 phases (13-18), 35 plans, 511 tests, 21,328 LOC Kotlin
-
-## Session Continuity
-
-Last session: 2026-10-05T10:45:00Z
-Stopped at: Milestone v2.2 completed and archived — ready for /gsd-new-milestone
-Resume file: None
-
----
-*Last updated: 2026-10-05 after v2.2 milestone*
+**Current focus:** Phase 19 — Admin Identity & Audit
 
 ## Current Position
 
-Phase: Milestone v2.2 complete
-Plan: —
-Status: Awaiting next milestone
-Last activity: 2026-11-23 - Completed quick task 261123-j8f: Add 800px card rendition (catPhotoMedium/userPhotoMedium) to discovery feed
+Phase: 20 — Sanction Enforcement
+Plan: Not started
+Status: Phase 19 shipped — PR #22
+Last activity: 2026-12-11
 
-## Operator Next Steps
+Progress: [░░░░░░░░░░] 4%
 
-- Start the next milestone with /gsd-new-milestone
+## Milestone History
+
+- v1.0 MVP Backend — shipped 2026-06-16 (`.planning/milestones/v1.0-ROADMAP.md`)
+- v1.1 Mixed Discovery — shipped 2026-06-23 (`.planning/milestones/v1.1-ROADMAP.md`)
+- v2.0 Push Notifications — shipped 2026-07-30 (`.planning/milestones/v2.0-ROADMAP.md`)
+- v2.1 Account Recovery & Email Verification — shipped 2026-08-24 (`.planning/milestones/v2.1-ROADMAP.md`)
+- v2.2 Safety, Moderation & Gated Access — shipped 2026-10-05, override closeout (`.planning/milestones/v2.2-ROADMAP.md`); 6 phases (13-18), 35 plans, 511 tests, 21,328 LOC Kotlin
+
+## Performance Metrics
+
+v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the milestone.
+
+| Plan | Duration | Tasks | Files |
+|------|----------|-------|-------|
+| - | - | - | - |
+| Phase 19 P01 | 12 min | 3 tasks | 14 files |
+| Phase 19 P02 | 12 min | 3 tasks | 7 files |
+| Phase 19 P03 | 10 min | 3 tasks | 7 files |
+| Phase 19 P04 | 25 min | 3 tasks | 14 files |
+| Phase 19 P05 | 30 min | 3 tasks | 10 files |
+| Phase 19 P08 | 22min | 3 tasks | 2 files |
+| Phase 19 P06 | 27 min | 3 tasks | 6 files |
+| Phase 19 P09 | 19 min | 3 tasks | 9 files |
+| Phase 19 P13 | 13 min | 3 tasks | 4 files |
+| Phase 19 P10 | 55 min | 3 tasks | 7 files |
+| Phase 19 P11 | 35 min | 3 tasks | 4 files |
+| Phase 19 P12 | 22 min | 3 tasks | 6 files |
+| Phase 19 P07 | 78 min | 3 tasks | 14 files |
+| Phase 19 P14 | 45 min | 3 tasks | 4 files |
+| Phase 19 P15 | 100min | 3 tasks | 4 files |
+| Phase 19 P16 | 80 min | 3 tasks | 3 files |
 
 ## Accumulated Context
 
 ### Roadmap Evolution
 
-- 2026-09-24: v2.2 roadmap created — Phases 13 (Blocking & Unmatch), 14 (Report a User), 15 (Age Verification), 16 (Invite-Only Access & Referral), 17 (Waitlist / Landing-Page API). All 20 v2.2 requirements mapped. Research-driven ordering: block first (report + read-path enforcement depend on it), invite before waitlist (waitlist converts into invites).
-- 2026-08-07: v2.1 roadmap completed — added Phase 11 (Email Verification) and Phase 12 (Account Credentials) alongside existing Phase 10 (Password Recovery). All 19 v2.1 requirements mapped to phases (email infra bundled into Phase 10 per seed guidance).
+- 2026-12-10: v2.3 roadmap created — Phase 19 (Admin Identity & Audit), 20 (Sanction Enforcement), 21 (Admin Actions & User Notices), 22 (Reports Triage), 23 (Photo Review Queue). All 24 v2.3 requirements mapped. MFA (ADM-10) folded into Phase 19 so the login contract is stable before any operator panel is built; enforcement (20) deliberately precedes the first suspend endpoint (21).
 - 2026-10-03: Phase 18 added — Address tech debt: post-block redelivery + waitlist review warnings
+- 2026-09-24: v2.2 roadmap created — Phases 13-17, 20 requirements mapped
+- 2026-08-07: v2.1 roadmap completed — Phases 10-12, 19 requirements mapped
 
-## Performance Metrics
+### Decisions
 
-| Plan | Duration | Tasks | Files |
-|------|----------|-------|-------|
-| Phase 17 P01 | 16 min | 2 tasks | 14 files |
-| Phase 17 P02 | 8 min | 2 tasks | 7 files |
-| Phase 17 P03 | 21 min | 3 tasks | 6 files |
-| Phase 17 P06 | 17 min | 2 tasks | 2 files |
-| Phase 17 P04 | 17 min | 2 tasks | 8 files |
-| Phase 17 P05 | 15 min | 2 tasks | 8 files |
-| Phase 17 P07 | 15 min | 2 tasks | 3 files |
-| Phase 17 P08 | 5 min | 2 tasks | 2 files |
-| Phase 17 P09 | 105 min | 3 tasks | 6 files |
-| Phase 18 P01 | 43 min | 2 tasks | 3 files |
-| Phase 18 P02 | 22 min | 2 tasks | 7 files |
-| Phase 18 P03 | 25 min | 3 tasks | 7 files |
-| Phase 18 P04 | 9 min | 2 tasks | 6 files |
-| Phase 18 P05 | 11 min | 2 tasks | 7 files |
-| Phase 18 P06 | 22 min | 2 tasks | 8 files |
-| Phase 18 P07 | 30 min | 2 tasks | 7 files |
-| Phase 18 P08 | 21 min | 2 tasks | 6 files |
-| Phase 18 P09 | 18 min | 2 tasks | 5 files |
-| Phase 18 P10 | 19 min | 2 tasks | 8 files |
-| Phase 18 P11 | 16 min | 2 tasks | 3 files |
-| Phase 18 P12 | 18 min | 3 tasks | 6 files |
+- v2.2 and earlier decisions are recorded in PROJECT.md Key Decisions and in archived phase SUMMARYs.
+- v2.3 research resolutions (see `.planning/research/SUMMARY.md`): migrations start at V26; single admin role (role column defaulting to `ADMIN`); sanctions live only in `user_sanctions` (suspension `ends_at` NOT NULL, indefinite means ban); device tokens kept on sanction (notice push needs them), match/message pushes gated instead; audit `details` is TEXT, not jsonb.
+- [Phase 19]: [19-01] AdminAuditLogRepository extends the bare Repository marker (save/findById/count only); GENERATED ALWAYS AS IDENTITY audit id and dollar-quoted trigger body both validated under Flyway; row-lock and @Modifying admin repository methods require a caller-provided read-write transaction
+- [Phase 19]: [19-02] TOTP hand-rolled on javax.crypto.Mac; TOTP secret at rest via AesBytesEncryptor GCM (no AesGcmBytesEncryptor, no AAD residual accepted); AdminPasswordService keeps a private BCryptPasswordEncoder(12), not a PasswordEncoder bean
+- [Phase 19]: [19-03] Admin throttle is two per-IP families (ADMIN_AUTH for /api/admin/auth/* via admin-capacity, ADMIN_API for the rest via admin-api-capacity default 120); OPTIONS on /api/admin exempt; bare /api/admin/auth belongs to API family; ClientIpResolver bean shared with audit metadata
+- [Phase 19]: [19-04] AdminJwtService: separate HS512 key (app.admin.jwt-secret, must differ from jwt.secret), issuer catspell-admin, audiences catspell-admin-api/-challenge; strict now<exp enforced by the service; exp = min(iat+15m, session expiry) truncated down; startup fails with fixed value-free messages
+- [Phase 19]: [19-05] Admin chain order 1 with inline non-bean AdminJwtAuthenticationFilter and per-request live admin/session lookup; user chain order 2 denies /api/admin/**; blank admin CORS allowlist registers an empty deny-all CorsConfiguration so preflights answer 403 (Spring otherwise answers 200 with no headers)
+- [Phase 19]: 19-08: Env recovery covers TOTP only; password recovery needs another admin's reset (D-04)
+- [Phase 19]: 19-08: Bootstrap skips hashing when admins is non-empty; atomic insert still guards the race
+- [Phase 19]: 19-06: audited-mutation facade (AdminOperatorActions) wraps unchanged services plus MANDATORY audit write in one transaction; business rejections write no audit row (A8)
+- [Phase 19]: 19-09: Locked accounts return the identical generic 401; lock visible only in audit details. Correct password alone never resets counters (only completed second step does)
+- [Phase 19]: 19-09: Login failures return a sealed LoginResult; the controller throws the 401 after commit so counters and audit rows persist
+- [Phase 19]: [19-13] Audit list: keyset on identity id desc with v1:<id> canonical cursor; from/to parsed from raw strings (empty is 400); date bounds rounded up to the microsecond; any live admin may read, reads not audited
+- [Phase 19]: 19-10: TOTP challenge state is re-derived from the admin row; state mismatches (disabled, locked, must-change, enrolled vs enrolling) are audited as ADMIN_TOTP_FAILED without touching counters, wrong or replayed codes share the password counter
+- [Phase 19]: 19-10: unparseable, expired or wrong-purpose challenges and unknown admin ids write no audit row because no account can be named
+- [Phase 19]: 19-11: Blank challengeToken selects self-service mode (needs access-token principal); non-blank selects forced mode. Anonymous, unparseable and wrong-purpose challenges write no audit row; disabled, locked and cleared-flag accounts write a FAILURE row without touching counters
+- [Phase 19]: 19-11: Refresh rejection after a password change relies on session revoked_at (rows are not deleted); plan 19-14 refresh must refuse tokens of revoked sessions
+- [Phase 19]: [19-12] Admin management: disable locks every enabled admin in id order before the last-active guard, then checks the actor is still active; business rejections roll back and write no audit row; self-action refused for all five target actions
+- [Phase 19]: [19-12] Create trims, lowercases and shape-checks the email in the service (no @Email on the DTO); the mutual-disable loser is 409 LAST_ACTIVE_ADMIN or 401 when the winner committed before its filter check
+- [Phase 19]: Kept the invite and waitlist deny-by-default test classes, repurposed to prove the retired X-Admin-Token header (or no header) is 401 since no config switch remains
+- [Phase 19]: Credential-less admin 401 carries detail 'Authentication required' while a garbage bearer carries 'Not authorized'; tests assert each real body and compare unknown vs existing route bodies for enumeration safety
+- [Phase 19]: [19-14] Refresh claims the token atomically before any row read; reuse revokes only its session (REFRESH_REUSE) with one audit row written only when the revoke changed a row; refusals are a sealed value and the controller throws the 401 after commit
+- [Phase 19]: [19-14] Successful refreshes are not audited (RESEARCH question 4); a claimed token stays consumed even when its session turns out not live, so a later replay is a no-op rather than a spurious reuse row
+- [Phase 19]: 19-15: sweeps derive routes from RequestMappingHandlerMapping; mutating admin routes must appear in the audit coverage table (equality enforced); signature tamper alters first signature char
+- [Phase 19]: [19-16] Docs consistency test compares the documented admin route set to the expected 16 by equality; OpenAPI 3.1 uses type arrays for nullable; the two admin secrets documented as required in every environment (no default)
 
-## Decisions
+### Pending Todos
 
-- v2.2 decisions are recorded in PROJECT.md Key Decisions and in the archived phase SUMMARYs (`.planning/milestones/v2.2-phases/`).
+None yet.
 
 ### Blockers/Concerns
 
 - ⚠️ [Phase 17] Before launch: confirm the production reverse-proxy shape (connect address, `X-Forwarded-For` append vs overwrite, bare-IP hops) and set `RATE_LIMIT_TRUSTED_PROXIES` + `WAITLIST_ALLOWED_ORIGINS` to match exactly (deferred UAT test 3)
+- [Phase 19] PROJECT.md says Flyway runs through V24 but source shows V25 is the last migration; new migrations start at V26. Correct PROJECT.md at the next transition.
+- [Phase 19] Spike before planning: JJWT `requireAudience`, TOTP library vs hand-rolled, `AesGcmBytesEncryptor` for the secret at rest. Decide whether invite/waitlist mutations need a reason or only moderation actions (ADM-12). Operator panel origin for admin CORS is still unknown.
+- [Phase 20] Research needed: forced STOMP session close (spring-framework#23039; SEND/SUBSCRIBE gating is the floor), gate cache invalidation, native feed SQL query plan.
+- [Phase 21] Research needed: S3 quarantine bucket and retry design, quarantine retention window, CSAM/illegal-content escalation duty (raise with owner), and what a removed last photo does to discovery eligibility. Jurisdiction decides whether appeals (deferred) become required.
 
 ### Quick Tasks Completed
 
@@ -136,3 +131,12 @@ Items acknowledged and deferred at milestone close, most recent first:
 |----------|------|--------|-------------|-----------|
 | deferred_items | 08/deferred-items.md: Pre-existing flaky DiscoveryIntegrationTest failures (shared-DB test pollution) — already RESOLVED 2026-07-30 | acknowledged | 2026-10-05 | v2.2 |
 | verification_override | 17-waitlist-landing-page-api/17-VERIFICATION.md: stale (Phase 18 intentionally changed Phase 17 files; Phase 18 verified 75/75), accepted by user | acknowledged | 2026-10-05 | v2.2 |
+
+## Session Continuity
+
+Last session: 2026-12-11T11:47:56.935Z
+Stopped at: Phase 19 complete, ready to plan Phase 20
+Resume file: None
+
+---
+*Last updated: 2026-12-10 after v2.3 roadmap creation*

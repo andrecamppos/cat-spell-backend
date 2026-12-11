@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 @SpringBootTest
 @AutoConfigureMockMvc
-@TestPropertySource(properties = ["rate-limit.capacity=2", "rate-limit.trusted-proxies=127.0.0.1,::1,198.51.100.0/24", "rate-limit.waitlist-capacity=2", "rate-limit.admin-capacity=2"])
+@TestPropertySource(properties = ["rate-limit.capacity=2", "rate-limit.trusted-proxies=127.0.0.1,::1,198.51.100.0/24", "rate-limit.waitlist-capacity=2", "rate-limit.admin-capacity=2", "rate-limit.admin-api-capacity=2"])
 class WaitlistRateLimitIntegrationTest : BaseIntegrationTest() {
 
     @Autowired lateinit var mockMvc: MockMvc
@@ -52,7 +52,7 @@ class WaitlistRateLimitIntegrationTest : BaseIntegrationTest() {
         /** WR-07(a) / D-14: one untrusted peer spends its login budget and its join budget independently. */
         private const val SEPARATE_BUCKETS_PEER = "203.0.113.80"
 
-        /** WR-08 / D-13: an untrusted peer guessing the operator secret, and a bystander peer with its own bucket. */
+        /** WR-08 / D-13: an untrusted peer hammering the operator routes, and a bystander peer with its own bucket. */
         private const val ADMIN_GUESSING_PEER = "203.0.113.81"
         private const val OTHER_ADMIN_PEER = "203.0.113.82"
 
@@ -91,10 +91,9 @@ class WaitlistRateLimitIntegrationTest : BaseIntegrationTest() {
             .with { request -> request.remoteAddr = remoteAddr; request }
     ).andReturn().response.status
 
-    /** An operator list request with a wrong token sent directly by [remoteAddr] (401 unless throttled). */
+    /** An operator list request with no credentials sent directly by [remoteAddr] (401 unless throttled). */
     private fun adminListFromPeer(remoteAddr: String): Int = mockMvc.perform(
         get(ADMIN_WAITLIST_URL)
-            .header("X-Admin-Token", "wrong")
             .with { request -> request.remoteAddr = remoteAddr; request }
     ).andReturn().response.status
 
@@ -122,11 +121,11 @@ class WaitlistRateLimitIntegrationTest : BaseIntegrationTest() {
     }
 
     @Test
-    fun `operator routes are throttled per IP before the token check`() {
+    fun `operator API routes are throttled per IP before authentication`() {
         val statuses = (1..3).map { adminListFromPeer(ADMIN_GUESSING_PEER) }
         assertEquals(
             listOf(401, 401, 429), statuses,
-            "wrong-token operator requests must be throttled per IP at capacity 2 before the token check"
+            "unauthenticated operator requests must be throttled per IP at capacity 2 before authentication"
         )
         assertEquals(401, adminListFromPeer(OTHER_ADMIN_PEER), "another peer has its own operator bucket")
     }

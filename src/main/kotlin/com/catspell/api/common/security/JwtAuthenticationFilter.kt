@@ -28,8 +28,9 @@ class JwtAuthenticationFilter(
                 // Exact matches (IN-06), so a look-alike such as /api/waitlistX still has its Bearer validated.
                 path == "/api/waitlist" ||
                 path == "/api/waitlist/confirm" ||
-                // Operator routes authenticate with X-Admin-Token in AdminTokenFilter, never with a JWT (D-12), so a
-                // stale Bearer header must not lock the operator out.
+                // Operator paths are authenticated by the admin chain with its own key and filter. This
+                // servlet-registered copy runs on every path, so it must keep skipping them: an operator token is not
+                // a user token and a stale Bearer header must not answer 401 here.
                 path == "/api/admin" ||
                 path.startsWith("/api/admin/") ||
                 path.startsWith("/v3/api-docs")

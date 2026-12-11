@@ -7,6 +7,7 @@
 - ✅ **v2.0 Push Notifications** — Phases 8-9 (shipped 2026-07-30)
 - ✅ **v2.1 Account Recovery & Email Verification** — Phases 10-12 (shipped 2026-08-24)
 - ✅ **v2.2 Safety, Moderation & Gated Access** — Phases 13-18 (shipped 2026-10-05) — [archive](milestones/v2.2-ROADMAP.md)
+- 🚧 **v2.3 Admin Moderation** — Phases 19-23 (in progress)
 
 ## Phases
 
@@ -64,7 +65,125 @@ _Full phase details: `.planning/milestones/v2.2-ROADMAP.md`_
 
 </details>
 
+### 🚧 v2.3 Admin Moderation (In Progress)
+
+**Milestone Goal:** Operators can moderate reported users and uploaded photos through separate admin accounts, replacing email-only reports and the shared `X-Admin-Token`.
+
+**Phase Numbering:**
+- Integer phases (19, 20, 21): Planned milestone work, continuing from Phase 18
+- Decimal phases (19.1, 19.2): Urgent insertions (marked with INSERTED)
+
+- [x] **Phase 19: Admin Identity & Audit** - Separate admin accounts with TOTP login, short-lived rotating sessions, an append-only audit log, and the shared admin token retired (completed 2026-12-11)
+- [ ] **Phase 20: Sanction Enforcement** - Suspended and banned users are locked out of login, live sessions, discovery, matches, chat and push
+- [ ] **Phase 21: Admin Actions & User Notices** - Admins suspend, ban, lift, warn and remove photos with a reason, and affected users are told why
+- [ ] **Phase 22: Reports Triage** - Reports become a claimable, filterable queue grouped by reported user, including reports on a specific photo
+- [ ] **Phase 23: Photo Review Queue** - Photos stay visible on upload and are reviewed afterward by admins, reported photos first
+
+## Phase Details
+
+### Phase 19: Admin Identity & Audit
+
+**Goal**: Operators sign in with their own credentials and a TOTP second factor, hold short-lived rotating sessions, and every admin login and mutation leaves a tamper-resistant audit record, with the shared `X-Admin-Token` gone.
+**Depends on**: Phase 18 (shipped v2.2 codebase: `AdminTokenFilter`, rate-limit infrastructure, `EmailSender` seam)
+**Requirements**: ADM-01, ADM-08, ADM-09, ADM-10, ADM-11, ADM-12, ADM-13
+**Success Criteria** (what must be TRUE):
+  1. On startup the first admin is created from environment variables (restarting creates no duplicate), and that admin can log in with password plus a TOTP code; a password alone, a wrong code, or a replayed code does not produce a session.
+  2. An app-user JWT is rejected on every admin route and an admin JWT is rejected on every user route; repeated failed admin logins are rate-limited and then lock the account out.
+  3. An admin session is a 15-minute access token plus a rotating refresh token capped at 8 hours absolute; disabling an admin makes their very next request fail.
+  4. The invite-issuance and waitlist operator endpoints work at their existing URLs with an admin JWT, and the old `X-Admin-Token` header no longer grants access anywhere.
+  5. Every admin login (success or failure) and every admin mutation writes an append-only audit row in the same transaction, and actions that moderate users or content are rejected without a reason; an admin can list and filter the audit log, and audit rows cannot be updated or deleted.
+
+**Plans**: 16/16 plans complete
+
+Plans:
+**Wave 1**
+- [x] 19-01-PLAN.md — V26 migration, append-only audit table with triggers, entities, atomic claim queries, audit writer
+- [x] 19-02-PLAN.md — TOTP (RFC 6238), AES-GCM secret cipher and password primitives
+- [x] 19-03-PLAN.md — Admin rate-limit families and shared client-IP resolver
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 19-04-PLAN.md — Admin JWT foundation, configuration block and shared test support
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [x] 19-05-PLAN.md — Order-1 admin security chain, live-session filter and deny-by-default CORS
+- [x] 19-08-PLAN.md — Idempotent first-admin bootstrap and env-triggered TOTP recovery
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [x] 19-06-PLAN.md — Invite and waitlist operator endpoints on admin JWT with mandatory reason and audit
+- [x] 19-09-PLAN.md — Password login step with lockout and failure audit
+- [x] 19-13-PLAN.md — Audit log list with filters and keyset pagination
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [x] 19-10-PLAN.md — TOTP verification, first-login enrollment and session issuance
+- [x] 19-11-PLAN.md — Forced and self-service password change
+- [x] 19-12-PLAN.md — Admin account management API (create, disable, enable, reset, unlock)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [x] 19-07-PLAN.md — Retire the shared operator token and migrate the legacy-header tests
+- [x] 19-14-PLAN.md — Refresh rotation with reuse detection, 8-hour cap and logout
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [x] 19-15-PLAN.md — End-to-end flow, credential-isolation sweep and audit coverage sweep
+- [x] 19-16-PLAN.md — Configuration and OpenAPI documentation, runbooks and cutover note
+
+### Phase 20: Sanction Enforcement
+
+**Goal**: A suspended or banned user is locked out everywhere on the user side (login, existing sessions, live chat, and every path by which another user could see or reach them) before any admin endpoint can create a sanction.
+**Depends on**: Phase 19 (sanction rows reference the admin identity tables)
+**Requirements**: SANC-02, SANC-03, SANC-04, SANC-05, SANC-06
+**Success Criteria** (what must be TRUE):
+  1. A user with an active suspension or ban cannot log in or refresh; they get `403 ACCOUNT_SUSPENDED` or `ACCOUNT_BANNED` with the end date and a reason code, and their refresh tokens are revoked when the sanction is applied (a sanctioned refresh never looks like token theft).
+  2. A sanctioned user's already-issued access token and open STOMP session stop working promptly, without waiting for the 1-hour token expiry; their chat SEND and SUBSCRIBE attempts are rejected.
+  3. A sanctioned user does not appear in the discovery feed (cat and human cards), profile detail, swipes, chat, match lists or reconnect redelivery; other users get a pretend-not-exist 404, and no match or message push is sent to the sanctioned user.
+  4. Banning a user ends their active matches; suspending keeps them dormant and they return when the suspension ends.
+  5. A banned email address cannot register a new account.
+
+**Plans**: TBD
+
+### Phase 21: Admin Actions & User Notices
+
+**Goal**: Admins can suspend, ban, lift, warn and remove photos with a mandatory reason, and each affected user is told what happened and how to contest it, without the reporter ever being revealed.
+**Depends on**: Phase 19 (admin auth, audit writer), Phase 20 (enforcement must exist before any suspend endpoint)
+**Requirements**: SANC-01, SANC-07, ADM-04, PHOTO-04, ADM-06, NOTE-02
+**Success Criteria** (what must be TRUE):
+  1. An admin can suspend a user for a finite period, ban a user permanently, and lift either, each with a required reason; sanctions take effect immediately per Phase 20, are stored append-only (lifting adds a record, nothing is hard-deleted), and each leaves an audit row.
+  2. An admin can warn a user, which sends a notice and writes an audit entry but changes nothing about the user's access.
+  3. An admin can remove a user photo or cat photo; it disappears from every surface including all renditions, its public URLs stop resolving, the originals are preserved in a private quarantine (cleanup retried after commit), and the removed photo no longer counts toward the user's upload cap.
+  4. After a photo removal, warning, suspension or ban, the affected user receives an email (plus push where device tokens exist) stating the reason and how to contest it, with no reporter identity anywhere in it.
+  5. Notices send asynchronously after commit: a failing email or push never rolls back the sanction or the removal.
+
+**Plans**: TBD
+
+### Phase 22: Reports Triage
+
+**Goal**: Admins work user reports as a queue (grouped by reported user, filterable by status, claimable without collisions, closed with a recorded outcome), and users can report a specific photo into the same queue.
+**Depends on**: Phase 21 (resolving a report records the action taken, using the admin actions)
+**Requirements**: ADM-03, RPT-02, RPT-03, ADM-07
+**Success Criteria** (what must be TRUE):
+  1. An admin can list reports grouped by reported user and filter them by `OPEN`, `IN_REVIEW` and `RESOLVED`; every report that existed before this phase shows as `OPEN`.
+  2. An admin can claim a report; when two admins claim the same report at once exactly one succeeds, and resolving it records which action was taken.
+  3. An admin can dismiss a report or bulk-resolve several at once, and the reporter's identity is hidden by default and shown only through an explicit reveal that writes an audit row.
+  4. A user can report a specific photo (user photo or cat photo), and that report appears in the same triage queue.
+
+**Plans**: TBD
+
+### Phase 23: Photo Review Queue
+
+**Goal**: Photos go live the moment they are uploaded and are reviewed afterward: admins work one queue of not-yet-reviewed user and cat photos, with reported photos first.
+**Depends on**: Phase 21 (removal action), Phase 22 (photo reports drive the queue ordering)
+**Requirements**: ADM-02, PHOTO-02
+**Success Criteria** (what must be TRUE):
+  1. A newly uploaded user or cat photo is visible to other users immediately and also appears in the admin review queue, which lists both photo types together.
+  2. Photos with an open report are listed ahead of unreported photos, and the queue depth is exposed as a metric.
+  3. An admin can approve a photo and it leaves the queue; photos that existed before deploy start as approved, so the queue begins empty rather than flooded.
+  4. An admin can remove a photo directly from the queue (using the Phase 21 removal) and it leaves the queue.
+
+**Plans**: TBD
+
 ## Progress
+
+**Execution Order:**
+Phases execute in numeric order: 19 → 20 → 21 → 22 → 23
 
 | Phase | Milestone | Plans Complete | Status | Completed |
 |-------|-----------|----------------|--------|-----------|
@@ -86,7 +205,12 @@ _Full phase details: `.planning/milestones/v2.2-ROADMAP.md`_
 | 16. Invite-Only Access & Referral | v2.2 | 4/4 | ✅ Complete | 2026-10-01 |
 | 17. Waitlist / Landing-Page API | v2.2 | 9/9 | ✅ Complete | 2026-10-02 |
 | 18. Address tech debt: post-block redelivery + waitlist review warnings | v2.2 | 12/12 | ✅ Complete | 2026-10-05 |
+| 19. Admin Identity & Audit | v2.3 | 16/16 | Complete    | 2026-12-11 |
+| 20. Sanction Enforcement | v2.3 | 0/TBD | Not started | - |
+| 21. Admin Actions & User Notices | v2.3 | 0/TBD | Not started | - |
+| 22. Reports Triage | v2.3 | 0/TBD | Not started | - |
+| 23. Photo Review Queue | v2.3 | 0/TBD | Not started | - |
 
 ---
 *Roadmap created: 2025-06-09*
-*Last updated: 2026-10-05 — v2.2 Safety, Moderation & Gated Access shipped and archived (Phases 13-18)*
+*Last updated: 2026-12-10 — v2.3 Admin Moderation roadmap created (Phases 19-23, 24/24 requirements mapped)*

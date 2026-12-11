@@ -4,6 +4,7 @@ import com.catspell.api.common.security.JwtAuthenticationFilter
 import com.catspell.api.common.security.ProblemDetailAuthenticationEntryPoint
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.core.annotation.Order
 import org.springframework.http.HttpMethod
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity
@@ -24,6 +25,7 @@ class SecurityConfig(
 ) {
 
     @Bean
+    @Order(2)
     fun securityFilterChain(http: HttpSecurity): SecurityFilterChain {
         http
             .csrf { it.disable() }
@@ -36,9 +38,9 @@ class SecurityConfig(
                 // Public waitlist routes (Phase 17). The confirm handler lands in plan 17-02.
                 it.requestMatchers(HttpMethod.POST, "/api/waitlist").permitAll()
                 it.requestMatchers(HttpMethod.GET, "/api/waitlist/confirm").permitAll()
-                // Operator routes (D-09, D-11): AdminTokenFilter enforces X-Admin-Token on every /api/admin path before
-                // this chain runs, so it is the access boundary, not a JWT. Handlers keep their own check as a second layer.
-                it.requestMatchers("/api/admin/**").permitAll()
+                // Operator routes belong to the order-1 admin chain (AdminSecurityConfig). This line is a fail-closed
+                // backstop: if a request for /api/admin/** ever reaches this chain, it is refused, never permitted.
+                it.requestMatchers("/api/admin/**").denyAll()
                 it.requestMatchers("/v3/api-docs/**").permitAll()
                 it.requestMatchers("/actuator/health").permitAll()
                 it.requestMatchers("/ws/**").permitAll()

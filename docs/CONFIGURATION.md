@@ -28,17 +28,24 @@ cp .env.example .env
 | `RESEND_TIMEOUT_MS` | No | `5000` | Connect and request timeout for each Resend call (`email.resend.timeout-ms`) |
 | `RATE_LIMIT_CAPACITY` | No | `10` | Auth endpoint requests per client IP per minute (`rate-limit.capacity`) |
 | `RATE_LIMIT_WAITLIST_CAPACITY` | No | `10` | `POST /api/waitlist` requests per client IP per minute (`rate-limit.waitlist-capacity`) |
-| `RATE_LIMIT_ADMIN_CAPACITY` | No | `5` | Requests to any `/api/admin` path per client IP per minute, every method, successes included (`rate-limit.admin-capacity`) |
+| `RATE_LIMIT_ADMIN_CAPACITY` | No | `5` | Operator auth requests (`/api/admin/auth/*`, any method) per client IP per minute, successes included (`rate-limit.admin-capacity`) |
+| `RATE_LIMIT_ADMIN_API_CAPACITY` | No | `120` | Every other `/api/admin` path, any method, per client IP per minute; CORS preflight (`OPTIONS`) is exempt (`rate-limit.admin-api-capacity`) |
 | `RATE_LIMIT_MAX_TRACKED_KEYS` | No | `100000` | Maximum keys (client IPs, emails, reporters) held by each rate-limit bucket store (`rate-limit.max-tracked-keys`) |
 | `RATE_LIMIT_TRUSTED_PROXIES` | No | `127.0.0.1,::1` | Peers allowed to set `X-Forwarded-For`: exact IPs or CIDR ranges, comma-separated. See [Rate Limiting](#rate-limiting) |
-| `INVITE_ADMIN_TOKEN` | No | blank | Operator secret sent as `X-Admin-Token`. Blank disables the operator endpoints; a non-blank value shorter than 32 characters fails startup. See [Operator Endpoints](#operator-endpoints) |
 | `WAITLIST_ALLOWED_ORIGINS` | No | blank | Browser origins allowed to call `POST /api/waitlist` cross-origin, comma-separated. Blank = no CORS (server-to-server only) |
 | `WAITLIST_RESEND_COOLDOWN_MINUTES` | No | `15` | A re-join of a pending waitlist entry inside this window sends no new confirmation email (`app.waitlist.resend-cooldown-minutes`) |
 | `WAITLIST_PER_EMAIL_REFILL_HOURS` | No | `24` | Refill window of the per-address confirmation-email budget (3 per window by default, `app.waitlist.per-email-refill-hours`) |
 | `WAITLIST_INVITE_SEND_TIMEOUT_MS` | No | `10000` | Maximum time the waitlist convert waits for the invite email to send; must be > 0 (`app.waitlist.invite-send-timeout-ms`) |
 | `PHOTO_MEDIUM_BACKFILL_ENABLED` | No | `false` | When `true`, generates the 800px card rendition for existing photos that lack one, once at startup (`app.photos.medium-backfill.enabled`). See [Photo medium rendition backfill](#photo-medium-rendition-backfill) |
+| `ADMIN_JWT_SECRET` | Yes | none | Base64 text of at least 64 bytes that signs operator tokens (`app.admin.jwt-secret`). Must differ from `JWT_SECRET`. No default: startup fails if it is blank, weak or equal to `JWT_SECRET`. See [Generating admin secrets](#generating-admin-secrets) |
+| `ADMIN_TOTP_ENCRYPTION_KEY` | Yes | none | Base64 text of exactly 32 bytes, the AES-256-GCM key that protects authenticator secrets at rest (`app.admin.totp-encryption-key`). No default: startup fails if it is blank or not 32 bytes. Losing or rotating it invalidates every enrolled authenticator |
+| `ADMIN_ALLOWED_ORIGINS` | No | blank | Exact browser origins the operator panel may call `/api/admin` from, comma-separated (`app.admin.allowed-origins`). Blank denies every browser origin; a wildcard fails startup. See [CORS](#cors-for-the-operator-panel) |
+| `ADMIN_BOOTSTRAP_EMAIL` | No | blank | Email of the first admin, created at startup together with `ADMIN_BOOTSTRAP_PASSWORD` (`app.admin.bootstrap-email`). See [First-admin bootstrap](#first-admin-bootstrap) |
+| `ADMIN_BOOTSTRAP_PASSWORD` | No | blank | Temporary password of the first admin, 12 characters minimum and 72 bytes maximum; the admin must change it at first login (`app.admin.bootstrap-password`). Unset it after the first start |
+| `ADMIN_RECOVERY_TOTP_EMAIL` | No | blank | Email of the admin whose authenticator is reset at startup, together with `ADMIN_RECOVERY_REQUEST_ID` (`app.admin.recovery-totp-email`). See [TOTP recovery](#totp-recovery) |
+| `ADMIN_RECOVERY_REQUEST_ID` | No | blank | One-shot identifier of a recovery request, at most 128 characters; a reset applies once per id (`app.admin.recovery-request-id`). Allowed characters `A-Z a-z 0-9 . _ : -`. Use a new id for every recovery |
 
-All variables have development defaults. For production, **`JWT_SECRET`**, **`DATABASE_PASSWORD`**, **`S3_ACCESS_KEY`**, and **`S3_SECRET_KEY`** must be overridden with secure values.
+Except the two admin secrets, all variables have development defaults. For production, **`JWT_SECRET`**, **`DATABASE_PASSWORD`**, **`S3_ACCESS_KEY`**, and **`S3_SECRET_KEY`** must be overridden with secure values, and **`ADMIN_JWT_SECRET`** and **`ADMIN_TOTP_ENCRYPTION_KEY`** must be set: they have no default and the application does not start without them.
 
 ### Generating a JWT Secret
 
@@ -47,6 +54,15 @@ openssl rand -base64 64
 ```
 
 Set the result as the `JWT_SECRET` environment variable.
+
+### Generating admin secrets
+
+```bash
+openssl rand -base64 64   # ADMIN_JWT_SECRET
+openssl rand -base64 32   # ADMIN_TOTP_ENCRYPTION_KEY
+```
+
+Generate each value separately and keep it in your secret store. The admin signing secret must differ from `JWT_SECRET`, otherwise a user token could be mistaken for an operator token; startup fails when they are equal. Never reuse a value from an example or from the local `.env.example`.
 
 ## Application Configuration (`application.yml`)
 
@@ -117,20 +133,22 @@ For local development, MinIO runs on port 9002 (API, mapped from container port 
 rate-limit:
   capacity: ${RATE_LIMIT_CAPACITY:10}   # auth endpoints: requests per client IP per minute
   waitlist-capacity: ${RATE_LIMIT_WAITLIST_CAPACITY:10}   # POST /api/waitlist: requests per client IP per minute
-  admin-capacity: ${RATE_LIMIT_ADMIN_CAPACITY:5}   # every /api/admin request, any method: per client IP per minute
+  admin-capacity: ${RATE_LIMIT_ADMIN_CAPACITY:5}   # /api/admin/auth/* only (login, TOTP), any method: per client IP per minute
+  admin-api-capacity: ${RATE_LIMIT_ADMIN_API_CAPACITY:120}   # every other /api/admin path: per client IP per minute
   max-tracked-keys: ${RATE_LIMIT_MAX_TRACKED_KEYS:100000}   # max keys held per bucket store; idle keys expire after one window
   trusted-proxies: "${RATE_LIMIT_TRUSTED_PROXIES:127.0.0.1,::1}"   # peers allowed to set X-Forwarded-For: exact IPs or CIDR, comma-separated (see docs/CONFIGURATION.md)
 ```
 
-**What is throttled.** Each client IP has a separate bucket in each of three families. Every bucket refills over a one-minute window.
+**What is throttled.** Each client IP has a separate bucket in each of four families. Every bucket refills over a one-minute window.
 
 | Family | Requests | Capacity per client IP per minute |
 |--------|----------|-----------------------------------|
 | Auth | `/api/auth/register`, `/login`, `/refresh`, `/forgot-password`, `/resend-verification`, `/change-email` | `rate-limit.capacity` (10) |
 | Waitlist join | `POST /api/waitlist` only | `rate-limit.waitlist-capacity` (10) |
-| Operator routes | `/api/admin` and every path under it, any method, successful requests included | `rate-limit.admin-capacity` (5) |
+| Operator auth | `/api/admin/auth/*`, any method, successful requests included | `rate-limit.admin-capacity` (5) |
+| Operator API | Every other `/api/admin` path, any method, successful requests included | `rate-limit.admin-api-capacity` (120) |
 
-The families don't share budget, so landing-page joins can't spend a shared IP's login budget and logins can't spend the join budget. `GET /api/waitlist/confirm` links and CORS preflight requests to the join are never throttled. The operator family runs before the `X-Admin-Token` check, so guesses at the operator secret are throttled too.
+The families don't share budget, so landing-page joins can't spend a shared IP's login budget and logins can't spend the join budget. `GET /api/waitlist/confirm` links and CORS preflight requests to the join are never throttled. The operator families run before sign-in is evaluated, so guesses at passwords and codes are throttled per client IP before the per-account lockout (see [Lockout and password policy](#lockout-and-password-policy)) applies. CORS preflight requests to `/api/admin` are never throttled. The client IP used for throttling is the same IP stored in audit rows.
 
 A throttled request gets `429 Too Many Requests` with a `Retry-After` header and the `X-RateLimit-Remaining` / `X-RateLimit-Reset` headers.
 
@@ -162,25 +180,176 @@ A throttled request gets `429 Too Many Requests` with a `Retry-After` header and
 
 - A trusted peer that relays a client-supplied `X-Forwarded-For` unchanged lets the client choose its own key.
 
-### Operator Endpoints
+### Admin Identity and Sessions
 
-The operator endpoints (`/api/admin/invites`, `/api/admin/waitlist`, and anything else under `/api/admin`) are protected by a shared secret, `INVITE_ADMIN_TOKEN` (`app.invite.admin-token`), sent in the `X-Admin-Token` header.
+Every `/api/admin` route is protected by an individual admin account: email, password and a time-based one-time code (TOTP) from an authenticator app. The shared operator token is gone; see the [cutover note](#cutover-from-the-shared-operator-token). Admin tokens are signed with `ADMIN_JWT_SECRET`, carry their own issuer and audiences, and are never interchangeable with user tokens in either direction.
 
 ```yaml
 app:
-  invite:
-    admin-token: ${INVITE_ADMIN_TOKEN:}   # deny-by-default when blank; NO guessable dev default; blank = operator endpoints disabled; otherwise >= 32 chars or startup fails (D-13)
+  admin:
+    jwt-secret: ${ADMIN_JWT_SECRET:}                 # base64, >= 64 bytes, different from jwt.secret; no default
+    totp-encryption-key: ${ADMIN_TOTP_ENCRYPTION_KEY:}   # base64, exactly 32 bytes; no default
+    allowed-origins: ${ADMIN_ALLOWED_ORIGINS:}       # blank = every browser origin denied
+    bootstrap-email: ${ADMIN_BOOTSTRAP_EMAIL:}
+    bootstrap-password: ${ADMIN_BOOTSTRAP_PASSWORD:}
+    recovery-totp-email: ${ADMIN_RECOVERY_TOTP_EMAIL:}
+    recovery-request-id: ${ADMIN_RECOVERY_REQUEST_ID:}
 ```
 
-- **Blank (the default):** the operator endpoints are disabled. Every `/api/admin` request gets `401`. No default token ships.
-- **Non-blank and shorter than 32 characters:** the application does not start. **If you already run with a shorter token, rotate it to one of at least 32 characters before deploying this version.** The startup error never contains the token. To generate one: `openssl rand -base64 32`.
-- **32 characters or more:** requests with that exact `X-Admin-Token` value are allowed. The comparison is constant-time.
+#### Signing in
 
-**Every `/api/admin` path is checked.** One filter checks the token before Spring Security and the controllers run. Without the right token, any path under `/api/admin`, including an unknown path or a request with malformed parameters, gets the same generic `401 Not authorized`, so the response reveals nothing about which routes exist.
+Signing in takes two requests, and a password alone never yields a session.
 
-**`Authorization` is ignored on operator paths.** The JWT filter skips `/api/admin`, so a stale or invalid `Authorization: Bearer` header left in an operator's HTTP client no longer causes a 401. The `X-Admin-Token` header alone decides access.
+1. `POST /api/admin/auth/login` with `email` and `password`. A correct password returns `200` with a `challengeToken` valid for **5 minutes** and one of three statuses that says what must happen next:
 
-**Throttle.** The operator family allows `RATE_LIMIT_ADMIN_CAPACITY` requests (default 5) per client IP per minute and counts every request, including successful ones. Scripts that convert waitlist entries in bulk must honor `Retry-After` on a 429 and pace themselves. Raise `RATE_LIMIT_ADMIN_CAPACITY` if 5 a minute is too slow for your workflow, keeping in mind that it also caps how fast someone can guess the token.
+   | `status` | Meaning | Next step |
+   |----------|---------|-----------|
+   | `PASSWORD_CHANGE_REQUIRED` | The account has a temporary password (new account, or reset by another admin) | `POST /api/admin/auth/change-password` with the `challengeToken`, `currentPassword` and `newPassword`. It answers with the next challenge (`TOTP_ENROLLMENT_REQUIRED` or `TOTP_REQUIRED`) |
+   | `TOTP_ENROLLMENT_REQUIRED` | No authenticator is enrolled yet | The response also carries `otpauthUri` and `totpSecret`, shown once. Add the account to an authenticator app, then call `/totp` with the first code. The secret is stored encrypted but stays pending until that code confirms it; signing in again before confirmation issues a fresh secret |
+   | `TOTP_REQUIRED` | An authenticator is enrolled | `POST /api/admin/auth/totp` with the `challengeToken` and the 6-digit `code` |
+
+2. `POST /api/admin/auth/totp` with the `challengeToken` and the current code. Success returns the session (`accessToken`, `tokenType`, `accessTokenExpiresAt`, `refreshToken`, `sessionExpiresAt`).
+
+TOTP follows RFC 6238: HMAC-SHA1, 6 digits, 30-second step, issuer `CatSpell Admin`. A code from the previous, current or next step is accepted to absorb clock drift. **Each code works once:** a step that was already used is refused, so two sign-ins in the same 30-second step need a later code for the second one. A refused code counts as a failure. Challenge and login responses are sent with `Cache-Control: no-store`.
+
+#### Sessions
+
+| Item | Behavior |
+|------|----------|
+| Access token | Valid 15 minutes; sent as `Authorization: Bearer <accessToken>`. Every request re-checks that the admin still exists, is enabled and that the session is live, so disabling an admin takes effect on their next request |
+| Refresh token | Returned in the JSON body (never a cookie). `POST /api/admin/auth/refresh` with `refreshToken` returns a new access token **and a new refresh token**; the old refresh token is consumed |
+| Absolute cap | A session ends 8 hours after sign-in; a refresh cannot extend it, and the access token never outlives it |
+| Reuse | Presenting an already-consumed refresh token revokes that whole session and writes an `ADMIN_REFRESH_REUSE_DETECTED` audit row. **Parallel refreshes count as reuse:** two requests carrying the same token race, and the loser kills the session. Serialize refreshes in the client |
+| Logout | `POST /api/admin/auth/logout` (bearer required) revokes the session; `204` |
+| Password change | Revokes all of the admin's sessions, including the current one; sign in again |
+
+Successful refreshes are not audited; the sign-in that created the session is.
+
+#### Lockout and password policy
+
+- **5 failures in 15 minutes lock the account for 30 minutes.** Wrong passwords and wrong or replayed codes share one counter. Only a completed second step resets it; a correct password alone does not.
+- **Every failure looks the same.** Unknown email, wrong password, disabled or locked account, bad or expired challenge, wrong code and replayed code all return the identical `401` body, so a caller cannot tell which one happened. The reason is visible only in the audit `details` column.
+- A locked admin can be unlocked by **another** admin (`/api/admin/admins/{id}/unlock`) or simply wait out the 30 minutes.
+- **Password policy:** at least 12 characters and at most 72 UTF-8 bytes (the BCrypt input limit; longer values are refused rather than silently truncated). Passwords are stored as BCrypt (cost 12). The same policy applies to temporary passwords, the bootstrap password and a password change.
+- Guesses are also throttled per client IP before the lockout applies; see [Rate Limiting](#rate-limiting).
+
+#### First-admin bootstrap
+
+Run this once, on a deployment with no admin accounts (D-16).
+
+1. Set `ADMIN_JWT_SECRET` and `ADMIN_TOTP_ENCRYPTION_KEY` (see [Generating admin secrets](#generating-admin-secrets)).
+2. Set both `ADMIN_BOOTSTRAP_EMAIL=<operator email>` and `ADMIN_BOOTSTRAP_PASSWORD=<temporary password of 12 or more characters>`. Setting only one fails startup.
+3. Start the application. It creates the first admin, with a forced password change, and writes an `ADMIN_BOOTSTRAP_CREATED` audit row.
+4. Sign in as described above: change the password, enroll an authenticator, then complete the code step.
+5. **Unset both variables** and restart. Bootstrap is a no-op as soon as any admin exists (so leaving them set does not create another admin or reset anything), but the temporary password should not stay in your environment.
+
+#### TOTP recovery
+
+Use this when an admin lost their authenticator and no other admin can reset it (D-02).
+
+1. Set both `ADMIN_RECOVERY_TOTP_EMAIL=<admin email>` and `ADMIN_RECOVERY_REQUEST_ID=<new unique id>`. The id is 1 to 128 characters from `A-Z a-z 0-9 . _ : -`; setting only one variable fails startup.
+2. Start the application. It clears that admin's authenticator, revokes their sessions and writes an `ADMIN_TOTP_RESET_ENV` audit row that names the request id.
+3. The admin signs in with their existing password and enrolls a new authenticator.
+4. Unset both variables. **Use a new request id for every recovery:** a given id applies once, so restarting with the same id changes nothing.
+
+Recovery never reads or changes a password, and it never creates an account. **A sole admin who forgot their password has no environment path back in.** Another admin must reset it (`/api/admin/admins/{id}/reset-password`); with a single admin and a lost password, the only route is a manual repair in the database, outside this application.
+
+#### Managing admins
+
+All routes need a bearer token. The acting admin always comes from the token, never from the request body.
+
+| Method and path | Purpose |
+|-----------------|---------|
+| `GET /api/admin/admins` | List admins (no password hash, secret or token material is ever returned) |
+| `POST /api/admin/admins` | Create an admin with a temporary password (`email`, `temporaryPassword`, `reason`); the new admin must change it at first sign-in. `201` |
+| `POST /api/admin/admins/{id}/disable` | Disable an admin and revoke their sessions |
+| `POST /api/admin/admins/{id}/enable` | Re-enable a disabled admin |
+| `POST /api/admin/admins/{id}/reset-totp` | Clear the authenticator and revoke sessions; the admin re-enrolls at next sign-in |
+| `POST /api/admin/admins/{id}/reset-password` | Set a new temporary password (`temporaryPassword`, `reason`), revoke sessions and force a change |
+| `POST /api/admin/admins/{id}/unlock` | Clear a lockout |
+
+- **Every mutation needs a `reason`** of 1 to 1000 characters (trimmed), stored in the audit row. This includes `POST /api/admin/invites` and `POST /api/admin/waitlist/{id}/invite`.
+- An admin **cannot disable, reset or unlock themselves** (`409 SELF_ACTION_NOT_ALLOWED`), and the **last active admin cannot be disabled** (`409 LAST_ACTIVE_ADMIN`). The other conflict codes are `ADMIN_EMAIL_EXISTS` and `ADMIN_STATE_UNCHANGED` (already disabled or enabled). Conflicts are `409` problem responses with a `code` property and write no audit row.
+- Temporary passwords are chosen by the operator and handed over out of band; see the [residuals list](#known-residuals).
+
+#### CORS for the operator panel
+
+`ADMIN_ALLOWED_ORIGINS` is a comma-separated list of **exact origins** (scheme, host and port), for example `https://panel.example.com`. It is deny-by-default: blank means no browser origin is allowed and preflights are answered `403`. A wildcard (`*`) fails startup. Credentials are never allowed (the panel sends the bearer header, not cookies). Allowed headers are `Content-Type` and `Authorization`.
+
+A throttled admin response (`429`) carries **no CORS grant**, so a browser panel cannot read it or its `Retry-After`; it sees an opaque network error. Server-side scripts see the `429` normally.
+
+#### Audit log
+
+Every admin action that matters writes one row to `admin_audit_log` in the same transaction as the action, so an audited change and its record commit or roll back together.
+
+**Columns:** `id` (monotonic identity), `occurred_at`, `actor_admin_id`, `attempted_email` (set for sign-in attempts, including unknown accounts), `action`, `target_type`, `target_id`, `reason`, `outcome` (`SUCCESS` or `FAILURE`), `ip`, `user_agent` and `details`. The IP is the same client IP the rate limiter uses. Secrets, passwords, tokens and authenticator codes are never written.
+
+**Actions:**
+
+| Action | Meaning |
+|--------|---------|
+| `ADMIN_LOGIN_SUCCESS` | A second step completed and a session was created |
+| `ADMIN_LOGIN_FAILED` | The password step failed (unknown account, wrong password, disabled or locked account); `details` says which |
+| `ADMIN_ACCOUNT_LOCKED` | A failure reached the threshold and locked the account; `details` holds the lock end |
+| `ADMIN_TOTP_FAILED` | The second step failed: wrong code, replayed code, or a challenge whose account state no longer allows it |
+| `ADMIN_TOTP_ENROLLED` | A new authenticator was confirmed with a valid first code |
+| `ADMIN_PASSWORD_CHANGED` | An admin changed their own password (`mode=forced` for the temporary-password exchange, `mode=self_service` otherwise); a failed attempt is recorded with outcome `FAILURE` |
+| `ADMIN_LOGOUT` | An admin ended their session |
+| `ADMIN_REFRESH_REUSE_DETECTED` | A consumed refresh token was presented again and its session was revoked |
+| `ADMIN_BOOTSTRAP_CREATED` | The first admin was created from the environment (no actor) |
+| `ADMIN_TOTP_RESET_ENV` | An authenticator was reset by environment recovery (no actor; `details` holds the request id) |
+| `ADMIN_CREATED` | An admin created another admin |
+| `ADMIN_DISABLED` | An admin disabled another admin; `details` counts the revoked sessions |
+| `ADMIN_ENABLED` | An admin re-enabled another admin |
+| `ADMIN_TOTP_RESET` | An admin cleared another admin's authenticator |
+| `ADMIN_PASSWORD_RESET` | An admin set a new temporary password for another admin |
+| `ADMIN_UNLOCKED` | An admin cleared another admin's lockout |
+| `INVITE_ISSUED` | An operator issued an invite code (`target_type` `INVITE`) |
+| `WAITLIST_CONVERTED` | An operator converted a waitlist entry into an emailed invite (`target_type` `WAITLIST_ENTRY`) |
+
+A rejected business action (a `409`, a validation `400`) rolls back and writes no row. A sign-in step that cannot name an account (an unparseable or expired challenge) writes no row either.
+
+**Append-only.** Database triggers reject `UPDATE`, `DELETE` and `TRUNCATE` on `admin_audit_log` (D-10). The application code has no path that updates or deletes rows either. The residual: **the database owner can disable the triggers**, so the log is tamper-evident against the application and ordinary roles, not against someone who owns the database. Run the application with a non-owner role and ship the table to external storage if you need stronger guarantees.
+
+**Reading it.** `GET /api/admin/audit` (any signed-in admin; reading is not itself audited) returns `{ "items": [...], "nextCursor": "..." }`, newest first.
+
+| Parameter | Meaning |
+|-----------|---------|
+| `actor` | Admin UUID that performed the action |
+| `action` | One of the action names above; an unknown value is `400` |
+| `targetType`, `targetId` | Exact match on the affected object |
+| `outcome` | `SUCCESS` or `FAILURE` |
+| `from` | ISO-8601 instant, inclusive |
+| `to` | ISO-8601 instant, exclusive; `from` after `to` is `400` |
+| `limit` | 1 to 200, default 50; out-of-range values are clamped |
+| `cursor` | The `nextCursor` of the previous page |
+
+Rows are ordered by `id` descending (a total, repeatable order). `nextCursor` is `null` on the last page. The cursor is opaque; a tampered or malformed one gets `400`, and an empty `from` or `to` is `400` rather than ignored. All filters combine with AND.
+
+#### Cutover from the shared operator token
+
+This release removes the shared operator secret. There is no compatibility mode.
+
+- `INVITE_ADMIN_TOKEN` (`app.invite.admin-token`) and the `X-Admin-Token` header are **gone**. Setting the old variable has no effect.
+- **Every `/api/admin` call now needs the admin sign-in flow.** Existing scripts and cron jobs that send `X-Admin-Token` receive `401`.
+- There is **no non-interactive key mode**. Automation has to sign in with an account that has an authenticator, which needs a TOTP generator, and handle the 15-minute access token and the rotating refresh token. Plan for operator tooling rather than a long-lived secret.
+- `POST /api/admin/invites` and `POST /api/admin/waitlist/{id}/invite` now require a `reason` in the request body.
+- **Before deploying, set `ADMIN_JWT_SECRET` and `ADMIN_TOTP_ENCRYPTION_KEY`.** Startup fails without them, and `ADMIN_JWT_SECRET` must differ from `JWT_SECRET`.
+- Create the first account with the [bootstrap](#first-admin-bootstrap), then remove the bootstrap variables.
+- The operator throttle is now split: `RATE_LIMIT_ADMIN_CAPACITY` (default 5) covers only `/api/admin/auth/*`, and `RATE_LIMIT_ADMIN_API_CAPACITY` (default 120) covers everything else under `/api/admin`.
+- `Authorization` headers on `/api/admin` now matter: a missing, expired or user-issued bearer is `401`.
+
+#### Known residuals
+
+These are accepted limits of the current design, not oversights.
+
+- **No recovery codes.** An admin who loses their authenticator needs another admin's `reset-totp` or the environment recovery above.
+- **The audit log read is not itself audited.** Mutations are; who read the log is not recorded.
+- **Temporary passwords travel out of band.** The operator chooses and delivers them; if sent over email or chat they travel unencrypted. They are single use in practice because a change is forced at first sign-in.
+- **Losing `ADMIN_TOTP_ENCRYPTION_KEY` invalidates every enrolled authenticator**, and rotating it requires re-enrollment for all admins (reset each with `reset-totp` or environment recovery).
+- **A sole admin who forgot their password has no environment path** (TOTP recovery never touches passwords).
+- **A database owner can disable the audit triggers** (see above).
+- **Throttled admin responses are unreadable from a browser** because they carry no CORS grant.
 
 ### Waitlist
 
@@ -290,7 +459,7 @@ Enables SQL logging with formatted output and DEBUG-level logging for security a
 |-------------|-----------------|
 | **Local dev** | `.env` file + `docker-compose.yml` defaults |
 | **Dev profile** | `SPRING_PROFILES_ACTIVE=dev` — enables SQL logging |
-| **Production** | Set all env vars via deployment platform secrets; override `JWT_SECRET`, `DATABASE_*`, `S3_*`; set `RATE_LIMIT_TRUSTED_PROXIES` to your reverse proxy's address when running behind one; set `INVITE_ADMIN_TOKEN` to at least 32 characters (or leave it blank to disable the operator endpoints); set `WAITLIST_ALLOWED_ORIGINS` to the landing page's origin if a browser calls the join <!-- VERIFY: production deployment platform and secret management approach --> |
+| **Production** | Set all env vars via deployment platform secrets; override `JWT_SECRET`, `DATABASE_*`, `S3_*`; set `ADMIN_JWT_SECRET` and `ADMIN_TOTP_ENCRYPTION_KEY` (no defaults; startup fails without them); set `RATE_LIMIT_TRUSTED_PROXIES` to your reverse proxy's address when running behind one; set `ADMIN_ALLOWED_ORIGINS` to the operator panel's origin if a browser panel calls `/api/admin`; set `WAITLIST_ALLOWED_ORIGINS` to the landing page's origin if a browser calls the join <!-- VERIFY: production deployment platform and secret management approach --> |
 
 ## Gradle Configuration
 
@@ -335,6 +504,14 @@ org.gradle.parallel=true
 | Refresh token expiry | 30 days | `jwt.refresh-token-expiry-days` |
 | Rate limit (auth endpoints) | 10 req/min per client IP | `rate-limit.capacity` |
 | Rate limit (waitlist join, `POST /api/waitlist`) | 10 req/min per client IP | `rate-limit.waitlist-capacity` |
-| Rate limit (operator routes, `/api/admin/**`) | 5 req/min per client IP, every request | `rate-limit.admin-capacity` |
+| Rate limit (operator auth, `/api/admin/auth/*`) | 5 req/min per client IP, every request | `rate-limit.admin-capacity` |
+| Rate limit (operator API, rest of `/api/admin`) | 120 req/min per client IP, every request, `OPTIONS` exempt | `rate-limit.admin-api-capacity` |
+| Admin access token expiry | 15 minutes | `AdminJwtService.ACCESS_TTL` |
+| Admin session cap | 8 hours from sign-in, refresh cannot extend it | `AdminSessionService.SESSION_CAP` |
+| Admin challenge lifetime | 5 minutes | `AdminJwtService.CHALLENGE_TTL` |
+| Admin lockout | 5 failures in 15 minutes lock the account for 30 minutes | `AdminLockoutPolicy` |
+| Admin password | 12 characters minimum, 72 bytes maximum | `AdminPasswordService` |
+| Audit list page size | 1 to 200, default 50 | `AuditQueryService` |
+| Audit/mutation `reason` | 1 to 1000 characters | admin request DTOs |
 | Waitlist confirmation emails | 3 per 24 h per normalized address | `app.waitlist.per-email-capacity` / `app.waitlist.per-email-refill-hours` |
 | Waitlist resend cooldown | 15 min | `app.waitlist.resend-cooldown-minutes` |
