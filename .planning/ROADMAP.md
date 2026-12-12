@@ -138,7 +138,7 @@ Plans:
   4. Banning a user ends their active matches; suspending keeps them dormant and they return when the suspension ends.
   5. A banned email address cannot register a new account.
 
-**Plans**: 11/13 plans executed (4 gap-closure plans pending)
+**Plans**: 12/13 plans executed (4 gap-closure plans pending)
 
 Plans:
 **Wave 1**
@@ -167,7 +167,7 @@ Plans:
 - [x] 20-11-PLAN.md — V28 migration: per-sanction denylist ownership (WR-03) and open-BAN unique index (WR-02 database guarantee)
 
 **Gap wave 2** *(blocked on gap wave 1 completion)*
-- [ ] 20-12-PLAN.md — ban() serialized per user by a row lock; concurrent-ban race tests (WR-02)
+- [x] 20-12-PLAN.md — ban() serialized per user by a row lock; concurrent-ban race tests (WR-02)
 
 **Gap wave 3** *(blocked on gap wave 2 completion)*
 - [ ] 20-13-PLAN.md — OpenAPI, API and CONFIGURATION documentation plus drift guard for the gap closure; phase gate
@@ -238,7 +238,7 @@ Phases execute in numeric order: 19 → 20 → 21 → 22 → 23
 | 17. Waitlist / Landing-Page API | v2.2 | 9/9 | ✅ Complete | 2026-10-02 |
 | 18. Address tech debt: post-block redelivery + waitlist review warnings | v2.2 | 12/12 | ✅ Complete | 2026-10-05 |
 | 19. Admin Identity & Audit | v2.3 | 16/16 | Complete    | 2026-12-11 |
-| 20. Sanction Enforcement | v2.3 | 11/13 | In Progress | - |
+| 20. Sanction Enforcement | v2.3 | 12/13 | In Progress | - |
 | 21. Admin Actions & User Notices | v2.3 | 0/TBD | Not started | - |
 | 22. Reports Triage | v2.3 | 0/TBD | Not started | - |
 | 23. Photo Review Queue | v2.3 | 0/TBD | Not started | - |

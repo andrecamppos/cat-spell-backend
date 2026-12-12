@@ -5,16 +5,16 @@ milestone_name: Admin Moderation
 current_phase: 20
 current_phase_name: Sanction Enforcement
 status: executing
-stopped_at: Completed 20-11-PLAN.md
-last_updated: "2026-12-12T00:16:49.430Z"
+stopped_at: Completed 20-12-PLAN.md
+last_updated: "2026-12-12T00:47:33.252Z"
 last_activity: 2026-12-11
 last_activity_desc: Phase 20 execution started
-state_head: 391d702e11d16d6ea8cd041d04070877c3c07c1f
+state_head: eff8eb3f178589d953eaa2ffa113266ce5b99f9a
 progress:
   total_phases: 5
   completed_phases: 1
   total_plans: 29
-  completed_plans: 27
+  completed_plans: 28
   percent: 20
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 ## Current Position
 
 Phase: 20 (Sanction Enforcement) — EXECUTING
-Plan: 3 of 13
+Plan: 4 of 13
 Status: Ready to execute
 Last activity: 2026-12-11 — Phase 20 execution started
 
@@ -78,6 +78,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 20 P09 | 36 min | 2 tasks | 4 files |
 | Phase 20 P10 | 9 min | 2 tasks | 3 files |
 | Phase 20 P11 | 9 min | 3 tasks | 8 files |
+| Phase 20 P12 | 25 min | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -130,6 +131,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 20]: [20-09] Docs state plan defaults as current behavior (empty logout exemption A4, login check before unverified-email, refresh 403 not 401, single-instance gate A11); no apply or lift endpoint documented; SanctionDocsConsistencyTest guards placeholders, codes and reason codes
 - [Phase 20]: WR-01: change-email denylist guard placed before existsByEmail so 403 ACCOUNT_BANNED is never masked by 409; denied confirm leaves the token unconsumed
 - [Phase 20]: 20-11: banned_emails rows owned per sanction (key = email_hash + source_sanction_id, isDenied by hash existence); V28 also ships uq_user_sanctions_open_ban
+- [Phase 20]: 20-12: ban() serialized per user by users-row FOR NO KEY UPDATE lock plus V28 index backstop (not catch-the-violation); suspend and lift unlocked
 
 ### Pending Todos
 
@@ -161,8 +163,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-12T00:16:48.941Z
-Stopped at: Completed 20-11-PLAN.md
+Last session: 2026-12-12T00:47:32.779Z
+Stopped at: Completed 20-12-PLAN.md
 Resume file: None
 
 ---
