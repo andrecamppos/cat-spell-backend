@@ -108,6 +108,7 @@ A ban has the same shape with `code` `ACCOUNT_BANNED` and no `suspendedUntil`:
 - The same body is returned on every authenticated route while the sanction is active, including `GET /api/auth/me` and `DELETE /api/devices/{deviceId}`. There is no read-only exception, and no user logout route exists today, so nothing is exempt (assumption A4). The exemption list is a single named constant in the server, the one place to change if a logout route is added.
 - Access tokens are not revoked by a sanction, so the same access token works again when a suspension ends or a sanction is lifted. Refresh tokens issued before the sanction were revoked, so a client holding one must sign in again. Login and refresh answer `403` for a sanctioned account, not `401`.
 - Clients should treat `403` with these codes as a terminal account state, not a token problem: do not retry or refresh, show the account state, and (for a suspension) the `suspendedUntil` time.
+- Changing an account's email is refused with `403` `ACCOUNT_BANNED`, with the same body as register, when the new address is on the ban denylist in any spelling. `POST /api/auth/change-email` answers it after the current password check and before the taken-address `409`; `POST /api/auth/confirm-email-change` answers it without consuming the token if the address became banned after the link was issued.
 - A suspension expires by the clock with no operator action. Sanctions are applied and lifted by operators through the admin panel; this API exposes no route that applies or lifts one.
 
 ---

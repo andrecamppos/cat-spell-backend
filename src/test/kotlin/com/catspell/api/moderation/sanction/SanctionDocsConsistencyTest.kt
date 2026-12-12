@@ -128,6 +128,24 @@ class SanctionDocsConsistencyTest {
     }
 
     @Test
+    fun `the API reference names both email change routes`() {
+        listOf("/api/auth/change-email", "/api/auth/confirm-email-change").forEach { route ->
+            assertTrue(route in apiDoc) { "docs/API.md does not mention $route" }
+        }
+    }
+
+    @Test
+    fun `the Account Sanctions section documents per-ban denylist ownership and the one open ban rule`() {
+        val start = configurationDoc.indexOf("### Account Sanctions")
+        assertTrue(start >= 0) { "no '### Account Sanctions' heading" }
+        val next = configurationDoc.indexOf("\n### ", start + 1)
+        val section = configurationDoc.substring(start, if (next < 0) configurationDoc.length else next).lowercase()
+        listOf("email change", "last of their bans", "one open ban").forEach { phrase ->
+            assertTrue(phrase in section) { "the Account Sanctions section does not contain '$phrase'" }
+        }
+    }
+
+    @Test
     fun `the API reference documents the restriction contract`() {
         val tokens = listOf("ACCOUNT_SUSPENDED", "ACCOUNT_BANNED", "reasonCode", "suspendedUntil", "ACCOUNT_RESTRICTED") +
             SanctionReasonCode.entries.map { it.name }
