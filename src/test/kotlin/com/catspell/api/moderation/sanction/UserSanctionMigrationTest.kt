@@ -334,6 +334,84 @@ class UserSanctionMigrationTest {
     }
 
     @Test
+    fun `uq_user_sanctions_open_ban is a unique partial index on open BAN rows`() {
+        val def = jdbcTemplate.queryForObject(
+            "SELECT indexdef FROM pg_indexes WHERE indexname = 'uq_user_sanctions_open_ban'",
+            String::class.java
+        )
+        assertNotNull(def, "uq_user_sanctions_open_ban must exist")
+        assertTrue(def!!.contains("UNIQUE"), "index must be UNIQUE but was $def")
+        assertTrue(def.contains("(user_id)"), "index must be on user_id but was $def")
+        assertTrue(def.contains("'BAN'"), "index must be restricted to BAN rows but was $def")
+        assertTrue(def.contains("lifted_at IS NULL"), "index must be partial on lifted_at IS NULL but was $def")
+    }
+
+    @Test
+    fun `a second open BAN for one user is rejected by uq_user_sanctions_open_ban`() {
+        val admin = insertAdmin()
+        val user = insertUser()
+        insertSanction(user, admin, "BAN")
+
+        val duplicate = assertThrows(DataIntegrityViolationException::class.java) {
+            insertSanction(user, admin, "BAN")
+        }
+        assertTrue(rootMessage(duplicate).contains("uq_user_sanctions_open_ban"), "got ${rootMessage(duplicate)}")
+    }
+
+    @Test
+    fun `the open BAN index still allows every legitimate combination`() {
+        val admin = insertAdmin()
+        val liftedAt = Instant.now().minus(1, ChronoUnit.HOURS)
+        val future = Instant.now().plus(7, ChronoUnit.DAYS)
+
+        val rebanned = insertUser()
+        insertSanction(rebanned, admin, "BAN", liftedAt = liftedAt)
+        insertSanction(rebanned, admin, "BAN")
+
+        val twiceLifted = insertUser()
+        insertSanction(twiceLifted, admin, "BAN", liftedAt = liftedAt)
+        insertSanction(twiceLifted, admin, "BAN", liftedAt = liftedAt)
+
+        val banAndSuspension = insertUser()
+        insertSanction(banAndSuspension, admin, "BAN")
+        insertSanction(banAndSuspension, admin, "SUSPENSION", endsAt = future)
+
+        val twoSuspensions = insertUser()
+        insertSanction(twoSuspensions, admin, "SUSPENSION", endsAt = future)
+        insertSanction(twoSuspensions, admin, "SUSPENSION", endsAt = future)
+
+        insertSanction(insertUser(), admin, "BAN")
+        insertSanction(insertUser(), admin, "BAN")
+    }
+
+    @Test
+    fun `banned_emails source_sanction_id is NOT NULL and indexed`() {
+        val nullable = jdbcTemplate.queryForObject(
+            "SELECT is_nullable FROM information_schema.columns " +
+                "WHERE table_name = 'banned_emails' AND column_name = 'source_sanction_id'",
+            String::class.java
+        )
+        assertEquals("NO", nullable)
+
+        val def = jdbcTemplate.queryForObject(
+            "SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_banned_emails_source_sanction'",
+            String::class.java
+        )
+        assertNotNull(def, "idx_banned_emails_source_sanction must exist")
+        assertTrue(def!!.contains("(source_sanction_id)"), "index must be on source_sanction_id but was $def")
+    }
+
+    @Test
+    fun `a banned_emails row without an owning sanction is rejected`() {
+        assertThrows(DataIntegrityViolationException::class.java) {
+            jdbcTemplate.update(
+                "INSERT INTO banned_emails (email_hash, source_user_id, source_sanction_id, created_at) VALUES (?, ?, NULL, NOW())",
+                "h-${UUID.randomUUID()}", UUID.randomUUID()
+            )
+        }
+    }
+
+    @Test
     fun `truncate of both tables succeeds because no guard exists on them`() {
         jdbcTemplate.execute("TRUNCATE TABLE user_sanctions")
         jdbcTemplate.execute("TRUNCATE TABLE banned_emails")
