@@ -2,39 +2,33 @@
 status: testing
 phase: 20-sanction-enforcement
 source: [20-VERIFICATION.md]
-started: 2026-12-11T23:19:19Z
-updated: 2026-12-11T23:19:19Z
+started: 2026-12-12T01:38:24Z
+updated: 2026-12-12T01:38:24Z
 ---
 
 ## Current Test
 
 number: 1
-name: Decide on WR-01: email-change into a denylisted mailbox
+name: Decide on CR-01 and WR-01: concurrency holes in the denylist write paths
 expected: |
-  Accept as a known limitation, or open a small gap plan so EmailChangeService.requestChange and AuthService.confirmEmailChange reject a denied target with the same 403 ACCOUNT_BANNED.
+  Accept both as known limitations until Phase 21 exposes admin ban/lift endpoints, or open a small gap plan (or fold it into Phase 21): (a) AuthService.confirmEmailChange calls userRepository.lockById and reads open sanctions from the database before denying the new mailbox, (b) SanctionService.lift calls userRepository.lockById before reading open rows, plus race tests for confirm-vs-ban, confirm-vs-lift and lift-vs-ban.
 awaiting: user response
 
 ## Tests
 
-### 1. Decide on WR-01: email-change into a denylisted mailbox
-expected: Accept as a known limitation (a banned person can already register with another mailbox) or open a gap plan to reject denied targets on email change.
-result: [pending]
-
-### 2. Decide on WR-02 and WR-03: denylist and open-BAN data integrity edges
-expected: Accept, or schedule hardening: partial unique index on open BAN rows; per-sanction ownership of banned_emails rows.
-result: [pending]
-
-### 3. Decide on WR-04: unauthenticated ban-status oracle on register
-expected: Accept as a documented tradeoff, or make register respond indistinguishably for denied mailboxes.
+### 1. Decide on CR-01 and WR-01: concurrency holes in the denylist write paths
+expected: Accept as known limitations until Phase 21, or close with lockById in confirmEmailChange and lift plus race tests.
 result: [pending]
 
 ## Summary
 
-total: 3
+total: 1
 passed: 0
 issues: 0
-pending: 3
+pending: 1
 skipped: 0
 blocked: 0
 
 ## Gaps
+
+Earlier items (WR-01 email-change, WR-02/WR-03 integrity) were closed by plans 20-10 to 20-12; WR-04 (register ban-status oracle) was accepted by the user.
