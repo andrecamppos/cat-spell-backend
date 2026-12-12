@@ -222,6 +222,12 @@ class AuthService(
             throw InvalidTokenException()
         }
 
+        // Denylist (SANC-06, D-06): the target may have become denied after the request was issued. Checked before the claim
+        // so a denied target leaves the single-use token unconsumed and every other row untouched.
+        if (bannedEmailService.isDenied(request.newEmail)) {
+            throw AccountRestrictedException(SanctionType.BAN)
+        }
+
         // Atomically claim the token. If another concurrent request already consumed it, the conditional
         // update matches zero rows and we reject — the email swaps at most once (D-08).
         if (emailChangeRequestRepository.markUsed(request.id!!, Instant.now()) == 0) {

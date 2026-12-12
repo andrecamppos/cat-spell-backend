@@ -253,4 +253,87 @@ class SanctionEmailChangeDenylistIntegrationTest : BaseIntegrationTest() {
         actions.suspend(suspended.id)
         assertEquals(409, changeEmail(requester.token, "req-ctl-suspended@example.com").response.status)
     }
+
+    // ---- confirm step (T-20-51) ----
+
+    private fun usedAtOf(rawToken: String): Any? = jdbcTemplate.queryForList(
+        "SELECT used_at FROM email_change_requests WHERE token_hash = ?", sha256Hex(rawToken)
+    ).single()["used_at"]
+
+    @Test
+    fun `confirm toward a target that became denied answers 403 writes nothing and a release makes the same token work`() {
+        val requester = support.registerVerifiedUser("conf-requester@example.com")
+        val target = "conf-target@example.com"
+        pendingEmailChange(requester.id, target, "conf-raw-token")
+
+        // The target becomes denied after the request was issued.
+        val sanctionId = UUID.randomUUID()
+        bannedEmailService.deny(target, UUID.randomUUID(), sanctionId)
+        sentMessages.clear()
+        assertEquals(1, activeRefreshTokenCount(requester.id))
+
+        assertBannedBody(confirmEmailChange("conf-raw-token"), "denied confirm")
+        assertEquals("conf-requester@example.com", emailOf(requester.id))
+        assertTrue(verifiedAtIsSet(requester.id))
+        assertNull(usedAtOf("conf-raw-token"), "the token must stay unused")
+        assertEquals(1, activeRefreshTokenCount(requester.id), "no refresh token may be revoked")
+        assertTrue(sentMessages.isEmpty())
+
+        // Releasing the denylist row proves the refusal did not consume the token.
+        bannedEmailService.releaseForSanction(sanctionId)
+        assertEquals(200, confirmEmailChange("conf-raw-token").response.status)
+        assertEquals(target, emailOf(requester.id))
+        assertNotNull(usedAtOf("conf-raw-token"))
+        assertEquals(0, activeRefreshTokenCount(requester.id), "a successful swap revokes every session")
+    }
+
+    @Test
+    fun `confirm toward the mailbox of a banned account answers 403 and leaves the token unused`() {
+        val owner = support.registerVerifiedUser("conf-owner@example.com")
+        val requester = support.registerVerifiedUser("conf-owner-requester@example.com")
+        pendingEmailChange(requester.id, "conf-owner@example.com", "conf-owner-token")
+        actions.ban(owner.id)
+
+        assertBannedBody(confirmEmailChange("conf-owner-token"), "owner banned")
+        assertEquals("conf-owner-requester@example.com", emailOf(requester.id))
+        assertNull(usedAtOf("conf-owner-token"))
+        assertEquals(1, activeRefreshTokenCount(requester.id))
+    }
+
+    @Test
+    fun `the same denied confirm twice returns equal bodies and changes nothing`() {
+        val requester = support.registerVerifiedUser("conf-idem-requester@example.com")
+        pendingEmailChange(requester.id, "conf-idem-target@example.com", "conf-idem-token")
+        bannedEmailService.deny("conf-idem-target@example.com", UUID.randomUUID(), UUID.randomUUID())
+        sentMessages.clear()
+
+        val first = confirmEmailChange("conf-idem-token")
+        val second = confirmEmailChange("conf-idem-token")
+        assertBannedBody(first, "first")
+        assertBannedBody(second, "second")
+        assertEquals(first.response.contentAsString, second.response.contentAsString)
+        assertEquals("conf-idem-requester@example.com", emailOf(requester.id))
+        assertNull(usedAtOf("conf-idem-token"))
+        assertEquals(1, requestRowCount())
+        assertTrue(sentMessages.isEmpty())
+    }
+
+    @Test
+    fun `a banned requester swapping to another banned mailbox is refused while a swap to a clean address still succeeds`() {
+        val otherBanned = support.registerVerifiedUser("conf-other-banned@example.com")
+        actions.ban(otherBanned.id)
+        val bannedRequester = support.registerVerifiedUser("conf-banned-requester@example.com")
+        actions.ban(bannedRequester.id)
+
+        pendingEmailChange(bannedRequester.id, "conf-other-banned@example.com", "conf-banned-to-banned")
+        assertBannedBody(confirmEmailChange("conf-banned-to-banned"), "banned to banned")
+        assertEquals("conf-banned-requester@example.com", emailOf(bannedRequester.id))
+        assertNull(usedAtOf("conf-banned-to-banned"))
+
+        // Existing behavior kept (Pitfall 10): a clean target is still swapped and denied under the requester's own ban.
+        pendingEmailChange(bannedRequester.id, "conf-banned-clean@example.com", "conf-banned-to-clean")
+        assertEquals(200, confirmEmailChange("conf-banned-to-clean").response.status)
+        assertEquals("conf-banned-clean@example.com", emailOf(bannedRequester.id))
+        assertTrue(bannedEmailService.isDenied("conf-banned-clean@example.com"))
+    }
 }
