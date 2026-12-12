@@ -4,12 +4,11 @@ milestone: v2.3
 milestone_name: Admin Moderation
 current_phase: 21
 current_phase_name: Admin Actions & User Notices
-status: planning
+status: "Phase 20 shipped — PR #23"
 stopped_at: Phase 20 complete, ready to plan Phase 21
-last_updated: "2026-12-12T08:18:04.781Z"
+last_updated: "2026-12-12T14:33:38.437Z"
 last_activity: 2026-12-12
-last_activity_desc: Phase 20 complete, transitioned to Phase 21
-state_head: d44e42ea7bdac5e994ed400a3e154adc8c45138d
+state_head: f3f47fac1d7d29244588784bce1ab53f24fadbe1
 progress:
   total_phases: 5
   completed_phases: 2
@@ -31,8 +30,8 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 
 Phase: 21 — Admin Actions & User Notices
 Plan: Not started
-Status: Ready to plan
-Last activity: 2026-12-12 — Phase 20 complete, transitioned to Phase 21
+Status: Phase 20 shipped — PR #23
+Last activity: 2026-12-12
 
 Progress: [█░░░░░░░░░] 9%
 
