@@ -12,7 +12,8 @@ import java.util.UUID
 /**
  * Registration denylist for banned mailboxes (D-06). Addresses are normalized exactly like the waitlist (trim,
  * lowercase, strip a +suffix on the last '@') and only the SHA-256 hex of the result is persisted, so no plaintext
- * address is ever stored or logged. Gmail dot-aliasing and other provider-specific rules are out of scope.
+ * address is ever stored or logged. Rows are owned per sanction (hash plus owning sanction id), so a mailbox stays denied
+ * while any owning sanction's row exists. Gmail dot-aliasing and other provider-specific rules are out of scope.
  */
 @Service
 class BannedEmailService(
@@ -27,16 +28,22 @@ class BannedEmailService(
         return HexFormat.of().formatHex(digest)
     }
 
-    /** Idempotent and race-safe: banning an already denied mailbox leaves the first row untouched. */
+    /**
+     * Idempotent and race-safe per owner: the same sanction denying the same mailbox twice leaves one row, while a different
+     * sanction denying it adds its own row.
+     */
     @Transactional
     fun deny(rawEmail: String, sourceUserId: UUID, sourceSanctionId: UUID) {
         bannedEmailRepository.insertIfAbsent(hash(rawEmail), sourceUserId, sourceSanctionId, clock.instant())
     }
 
     @Transactional(readOnly = true)
-    fun isDenied(rawEmail: String): Boolean = bannedEmailRepository.existsById(hash(rawEmail))
+    fun isDenied(rawEmail: String): Boolean = bannedEmailRepository.existsByEmailHash(hash(rawEmail))
 
-    /** Removes the denylist rows created by one sanction; returns how many were deleted. */
+    /**
+     * Removes only the denylist rows owned by one sanction and returns how many were deleted; the mailbox stays denied while
+     * any other sanction's row exists.
+     */
     @Transactional
     fun releaseForSanction(sanctionId: UUID): Int = bannedEmailRepository.deleteBySourceSanctionId(sanctionId)
 }

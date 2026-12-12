@@ -65,8 +65,8 @@ class BannedEmailServiceTest {
     @Test
     fun `isDenied is true only when the hash row exists`() {
         val hash = service.hash("foo@example.com")
-        every { repository.existsById(hash) } returns true
-        every { repository.existsById(not(hash)) } returns false
+        every { repository.existsByEmailHash(hash) } returns true
+        every { repository.existsByEmailHash(not(hash)) } returns false
 
         assertTrue(service.isDenied("FOO+tag@example.com"))
         assertFalse(service.isDenied("other@example.com"))

@@ -2,7 +2,9 @@ package com.catspell.api.moderation.sanction
 
 import com.catspell.api.BaseIntegrationTest
 import com.catspell.api.moderation.model.UserSanctionRepository
+import com.catspell.api.moderation.model.SanctionReasonCode
 import com.catspell.api.moderation.service.BannedEmailService
+import com.catspell.api.moderation.service.SanctionService
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -51,6 +53,9 @@ class UserSanctionMigrationTest {
     @Autowired
     private lateinit var bannedEmailService: BannedEmailService
 
+    @Autowired
+    private lateinit var sanctionService: SanctionService
+
     companion object {
         private const val MIGRATION_DB = "user_sanction_migration_test"
 
@@ -85,12 +90,12 @@ class UserSanctionMigrationTest {
         return id
     }
 
-    private fun insertUser(): UUID {
+    private fun insertUser(email: String = "u-${UUID.randomUUID()}@example.com"): UUID {
         val id = UUID.randomUUID()
         val now = Timestamp.from(Instant.now())
         jdbcTemplate.update(
             "INSERT INTO users (id, email, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-            id, "u-${UUID.randomUUID()}@example.com", "hash", now, now
+            id, email, "hash", now, now
         )
         return id
     }
@@ -229,17 +234,18 @@ class UserSanctionMigrationTest {
     }
 
     @Test
-    fun `banned_emails has email_hash as primary key and no foreign keys`() {
+    fun `banned_emails is keyed by email_hash then source_sanction_id and has no foreign keys`() {
         val pkColumns = jdbcTemplate.queryForList(
             """
             SELECT kcu.column_name FROM information_schema.table_constraints tc
             JOIN information_schema.key_column_usage kcu
               ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
             WHERE tc.table_name = 'banned_emails' AND tc.constraint_type = 'PRIMARY KEY'
+            ORDER BY kcu.ordinal_position
             """.trimIndent(),
             String::class.java
         )
-        assertEquals(listOf("email_hash"), pkColumns)
+        assertEquals(listOf("email_hash", "source_sanction_id"), pkColumns)
 
         val foreignKeys = jdbcTemplate.queryForObject(
             "SELECT COUNT(*) FROM information_schema.table_constraints " +
@@ -266,16 +272,17 @@ class UserSanctionMigrationTest {
     }
 
     @Test
-    fun `two concurrent deny calls for one address both succeed and leave exactly one row`() {
+    fun `two concurrent deny calls for one address and one sanction both succeed and leave exactly one row`() {
         val email = "race-${UUID.randomUUID()}@example.com"
         val hash = bannedEmailService.hash(email)
+        val sanctionId = UUID.randomUUID()
         val start = CountDownLatch(1)
         val pool = Executors.newFixedThreadPool(2)
         try {
             val futures = (1..2).map {
                 pool.submit {
                     start.await()
-                    bannedEmailService.deny(email, UUID.randomUUID(), UUID.randomUUID())
+                    bannedEmailService.deny(email, UUID.randomUUID(), sanctionId)
                 }
             }
             start.countDown()
@@ -287,7 +294,43 @@ class UserSanctionMigrationTest {
         val rows = jdbcTemplate.queryForObject(
             "SELECT COUNT(*) FROM banned_emails WHERE email_hash = ?", Int::class.java, hash
         )
-        assertEquals(1, rows, "ON CONFLICT DO NOTHING must leave exactly one row")
+        assertEquals(1, rows, "ON CONFLICT DO NOTHING must leave exactly one row per owning sanction")
+    }
+
+    @Test
+    fun `two bans whose emails normalize to one mailbox own separate rows and the mailbox stays denied until both are lifted`() {
+        val admin = insertAdmin()
+        val local = "alias-${UUID.randomUUID()}"
+        val plain = "$local@example.com"
+        val tagged = "$local+1@example.com"
+        val first = insertUser(plain)
+        val second = insertUser(tagged)
+        val hash = bannedEmailService.hash(plain)
+
+        val firstBan = sanctionService.ban(first, admin, SanctionReasonCode.SPAM)
+        val secondBan = sanctionService.ban(second, admin, SanctionReasonCode.SPAM)
+
+        val owners = jdbcTemplate.queryForList(
+            "SELECT source_sanction_id FROM banned_emails WHERE email_hash = ?", UUID::class.java, hash
+        )
+        assertEquals(setOf(firstBan.id, secondBan.id), owners.toSet(), "each ban owns its own row for the one hash")
+        assertEquals(2, owners.size)
+
+        assertEquals(1, sanctionService.lift(first, admin))
+        listOf(plain, plain.uppercase(), tagged).forEach {
+            assertTrue(bannedEmailService.isDenied(it), "$it must stay denied while the second ban is open")
+        }
+        assertEquals(
+            1,
+            jdbcTemplate.queryForObject("SELECT COUNT(*) FROM banned_emails WHERE email_hash = ?", Int::class.java, hash)
+        )
+
+        assertEquals(1, sanctionService.lift(second, admin))
+        assertFalse(bannedEmailService.isDenied(plain), "the mailbox is released once both bans are lifted")
+        assertEquals(
+            0,
+            jdbcTemplate.queryForObject("SELECT COUNT(*) FROM banned_emails WHERE email_hash = ?", Int::class.java, hash)
+        )
     }
 
     @Test
