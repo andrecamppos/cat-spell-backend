@@ -1,7 +1,7 @@
 ---
 phase: 20-sanction-enforcement
 verified: 2026-12-12T02:10:00Z
-status: human_needed
+status: passed
 score: 5/5 must-haves verified
 covered_files:
   - ".planning/phases/20-sanction-enforcement/20-01-PLAN.md"
@@ -176,6 +176,7 @@ None blocking. No TBD, FIXME or XXX markers in `src/main/kotlin/com/catspell/api
 - `AuthService.confirmEmailChange`: take `userRepository.lockById(user.id!!)` before the swap, and read open sanctions from `UserSanctionRepository.findOpenByUserIds` (not `AccountAccessGate`) to decide whether to deny the new mailbox under the owning ban.
 - `SanctionService.lift`: take `userRepository.lockById(userId)` before `findOpenByUserIds` and return 0 if the user does not exist.
 - Add race tests next to `SanctionDenylistOwnershipIntegrationTest`: confirm vs ban, confirm vs lift, lift vs ban.
+
 **Why human:** Risk-acceptance call; no verifiable pass/fail boundary in the stated requirements.
 
 ### Gaps Summary

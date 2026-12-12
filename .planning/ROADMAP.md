@@ -74,7 +74,7 @@ _Full phase details: `.planning/milestones/v2.2-ROADMAP.md`_
 - Decimal phases (19.1, 19.2): Urgent insertions (marked with INSERTED)
 
 - [x] **Phase 19: Admin Identity & Audit** - Separate admin accounts with TOTP login, short-lived rotating sessions, an append-only audit log, and the shared admin token retired (completed 2026-12-11)
-- [ ] **Phase 20: Sanction Enforcement** - Suspended and banned users are locked out of login, live sessions, discovery, matches, chat and push
+- [x] **Phase 20: Sanction Enforcement** - Suspended and banned users are locked out of login, live sessions, discovery, matches, chat and push (completed 2026-12-12)
 - [ ] **Phase 21: Admin Actions & User Notices** - Admins suspend, ban, lift, warn and remove photos with a reason, and affected users are told why
 - [ ] **Phase 22: Reports Triage** - Reports become a claimable, filterable queue grouped by reported user, including reports on a specific photo
 - [ ] **Phase 23: Photo Review Queue** - Photos stay visible on upload and are reviewed afterward by admins, reported photos first
@@ -138,7 +138,7 @@ Plans:
   4. Banning a user ends their active matches; suspending keeps them dormant and they return when the suspension ends.
   5. A banned email address cannot register a new account.
 
-**Plans**: 13/13 plans executed (4 gap-closure plans pending)
+**Plans**: 13/13 plans complete (4 gap-closure plans pending)
 
 Plans:
 **Wave 1**
@@ -238,7 +238,7 @@ Phases execute in numeric order: 19 → 20 → 21 → 22 → 23
 | 17. Waitlist / Landing-Page API | v2.2 | 9/9 | ✅ Complete | 2026-10-02 |
 | 18. Address tech debt: post-block redelivery + waitlist review warnings | v2.2 | 12/12 | ✅ Complete | 2026-10-05 |
 | 19. Admin Identity & Audit | v2.3 | 16/16 | Complete    | 2026-12-11 |
-| 20. Sanction Enforcement | v2.3 | 13/13 | In Progress | - |
+| 20. Sanction Enforcement | v2.3 | 13/13 | Complete    | 2026-12-12 |
 | 21. Admin Actions & User Notices | v2.3 | 0/TBD | Not started | - |
 | 22. Reports Triage | v2.3 | 0/TBD | Not started | - |
 | 23. Photo Review Queue | v2.3 | 0/TBD | Not started | - |
