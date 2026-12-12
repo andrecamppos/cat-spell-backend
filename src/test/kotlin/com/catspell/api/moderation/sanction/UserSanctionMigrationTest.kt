@@ -1,12 +1,14 @@
 package com.catspell.api.moderation.sanction
 
 import com.catspell.api.BaseIntegrationTest
+import com.catspell.api.common.exception.ResourceNotFoundException
 import com.catspell.api.moderation.model.UserSanctionRepository
 import com.catspell.api.moderation.model.SanctionReasonCode
 import com.catspell.api.moderation.service.BannedEmailService
 import com.catspell.api.moderation.service.SanctionService
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -23,6 +25,7 @@ import java.sql.Timestamp
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
+import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -409,6 +412,100 @@ class UserSanctionMigrationTest {
                 "h-${UUID.randomUUID()}", UUID.randomUUID()
             )
         }
+    }
+
+    @Test
+    fun `concurrent bans of one user never trip the open BAN index and leave one open BAN and one denylist row`() {
+        val admin = insertAdmin()
+        repeat(10) { round ->
+            val email = "race-ban-${UUID.randomUUID()}@example.com"
+            val user = insertUser(email)
+            val start = CountDownLatch(1)
+            val pool = Executors.newFixedThreadPool(2)
+            val results = try {
+                val futures = (1..2).map {
+                    pool.submit(Callable {
+                        start.await()
+                        runCatching { sanctionService.ban(user, admin, SanctionReasonCode.SPAM) }
+                    })
+                }
+                start.countDown()
+                futures.map { it.get(60, TimeUnit.SECONDS) }
+            } finally {
+                pool.shutdownNow()
+            }
+
+            val failures = results.mapNotNull { it.exceptionOrNull() }
+            assertTrue(failures.isEmpty(), "round $round: no call may throw (no DataIntegrityViolationException) but got $failures")
+            assertEquals(1, results.map { it.getOrThrow().id }.toSet().size, "round $round: both callers get one sanction id")
+            assertEquals(
+                1,
+                jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM user_sanctions WHERE user_id = ? AND type = 'BAN' AND lifted_at IS NULL",
+                    Int::class.java, user
+                ),
+                "round $round: exactly one open BAN row"
+            )
+            assertEquals(
+                1,
+                jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM banned_emails WHERE email_hash = ?", Int::class.java, bannedEmailService.hash(email)
+                ),
+                "round $round: exactly one banned_emails row"
+            )
+        }
+
+        val guarded = insertUser()
+        insertSanction(guarded, admin, "BAN")
+        val duplicate = assertThrows(DataIntegrityViolationException::class.java) {
+            insertSanction(guarded, admin, "BAN")
+        }
+        assertTrue(
+            rootMessage(duplicate).contains("uq_user_sanctions_open_ban"),
+            "the index backstop must stay live on this database but got ${rootMessage(duplicate)}"
+        )
+    }
+
+    @Test
+    fun `a ban after a lift appends a second BAN row and exactly one is open`() {
+        val admin = insertAdmin()
+        val user = insertUser()
+
+        val first = sanctionService.ban(user, admin, SanctionReasonCode.SPAM)
+        assertEquals(1, sanctionService.lift(user, admin))
+        val second = sanctionService.ban(user, admin, SanctionReasonCode.SPAM)
+
+        assertNotEquals(first.id, second.id)
+        assertEquals(
+            2,
+            jdbcTemplate.queryForObject("SELECT COUNT(*) FROM user_sanctions WHERE user_id = ? AND type = 'BAN'", Int::class.java, user)
+        )
+        assertEquals(
+            1,
+            jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM user_sanctions WHERE user_id = ? AND type = 'BAN' AND lifted_at IS NULL",
+                Int::class.java, user
+            )
+        )
+    }
+
+    @Test
+    fun `ban of an unknown user id throws ResourceNotFoundException and inserts nothing`() {
+        val admin = insertAdmin()
+        val unknown = UUID.randomUUID()
+
+        assertThrows(ResourceNotFoundException::class.java) {
+            sanctionService.ban(unknown, admin, SanctionReasonCode.SPAM)
+        }
+
+        assertEquals(
+            0,
+            jdbcTemplate.queryForObject("SELECT COUNT(*) FROM user_sanctions WHERE user_id = ?", Int::class.java, unknown)
+        )
+        assertEquals(
+            0,
+            jdbcTemplate.queryForObject("SELECT COUNT(*) FROM banned_emails WHERE source_user_id = ?", Int::class.java, unknown)
+        )
     }
 
     @Test
