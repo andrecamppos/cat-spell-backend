@@ -70,10 +70,13 @@ class SanctionService(
     }
 
     /**
-     * Bans [userId] (D-04, D-06, D-09). Idempotent: an already-banned user gets the existing open BAN back and nothing
-     * else is written or published. Otherwise the BAN row is appended, every refresh token is revoked, every ACTIVE match
-     * is ended through the shared teardown (which also clears the pair's swipes), and the account email is denylisted
-     * with the new sanction id as source. Only matches are soft-ended; messages and device tokens stay (D-10).
+     * Bans [userId] (D-04, D-06, D-09). The call is serialized per user by a row lock on the users row, taken before
+     * the open-BAN lookup, so a repeated or concurrent call (double submit, retry after a timeout) waits for the winner
+     * and then returns the existing open BAN with nothing written or published. Otherwise the BAN row is appended,
+     * every refresh token is revoked, every ACTIVE match is ended through the shared teardown (which also clears the
+     * pair's swipes), and the account email is denylisted with the new sanction id as source. Only matches are
+     * soft-ended; messages and device tokens stay (D-10). uq_user_sanctions_open_ban (V28) is the database backstop for
+     * any writer that bypasses this method; every writer of BAN rows must go through it.
      */
     @Transactional
     fun ban(
@@ -87,6 +90,7 @@ class SanctionService(
         require(reasonText == null || reasonText.length <= MAX_REASON_TEXT) {
             "reasonText must be at most $MAX_REASON_TEXT characters"
         }
+        if (userRepository.lockById(userId).isEmpty()) throw ResourceNotFoundException("User not found")
         userSanctionRepository.findOpenByUserIds(listOf(userId), now)
             .firstOrNull { it.type == SanctionType.BAN }
             ?.let { return it }
