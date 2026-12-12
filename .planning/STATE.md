@@ -3,18 +3,18 @@ gsd_state_version: "1.0"
 milestone: v2.3
 milestone_name: Admin Moderation
 current_phase: 20
-current_phase_name: sanction-enforcement
+current_phase_name: Sanction Enforcement
 status: executing
-stopped_at: Completed 20-09-PLAN.md
-last_updated: "2026-12-11T23:48:20.875Z"
+stopped_at: Completed 20-10-PLAN.md
+last_updated: "2026-12-12T00:05:49.554Z"
 last_activity: 2026-12-11
 last_activity_desc: Phase 20 execution started
-state_head: 22b69dd54bc145cb049d1f6097f7d6df71be4123
+state_head: 35b23f1da05a41d4601108cc7fbb20f247a83fb3
 progress:
   total_phases: 5
   completed_phases: 1
   total_plans: 29
-  completed_plans: 25
+  completed_plans: 26
   percent: 20
 ---
 
@@ -29,8 +29,8 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 
 ## Current Position
 
-Phase: 20 (sanction-enforcement) — READY TO EXECUTE
-Plan: 9 of 9
+Phase: 20 (Sanction Enforcement) — EXECUTING
+Plan: 2 of 13
 Status: Ready to execute
 Last activity: 2026-12-11 — Phase 20 execution started
 
@@ -76,6 +76,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 20 P07 | 5 min | 2 tasks | 3 files |
 | Phase 20 P08 | 40 min | 2 tasks | 3 files |
 | Phase 20 P09 | 36 min | 2 tasks | 4 files |
+| Phase 20 P10 | 9 min | 2 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -126,6 +127,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 20]: [20-08] Hidden history is compared to the blocked/ended-conversation 404, not a random conversation id (non-participant id answers 400 in existing code)
 - [Phase 20]: [20-08] Denylist survival proven via TRUNCATE users CASCADE (no cascade on user_sanctions); lift-then-register lifts before truncating
 - [Phase 20]: [20-09] Docs state plan defaults as current behavior (empty logout exemption A4, login check before unverified-email, refresh 403 not 401, single-instance gate A11); no apply or lift endpoint documented; SanctionDocsConsistencyTest guards placeholders, codes and reason codes
+- [Phase 20]: WR-01: change-email denylist guard placed before existsByEmail so 403 ACCOUNT_BANNED is never masked by 409; denied confirm leaves the token unconsumed
 
 ### Pending Todos
 
@@ -157,8 +159,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-11T19:29:01.704Z
-Stopped at: Completed 20-09-PLAN.md
+Last session: 2026-12-12T00:05:49.181Z
+Stopped at: Completed 20-10-PLAN.md
 Resume file: None
 
 ---
