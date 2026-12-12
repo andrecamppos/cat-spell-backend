@@ -3,6 +3,7 @@ package com.catspell.api.auth.service
 import com.catspell.api.auth.model.EmailChangeRequest
 import com.catspell.api.auth.model.EmailChangeRequestRepository
 import com.catspell.api.auth.model.UserRepository
+import com.catspell.api.common.exception.AccountRestrictedException
 import com.catspell.api.common.exception.DuplicateEmailException
 import com.catspell.api.common.exception.InvalidCurrentPasswordException
 import com.catspell.api.common.exception.ResourceNotFoundException
@@ -10,6 +11,8 @@ import com.catspell.api.common.ratelimit.RateLimitBuckets
 import com.catspell.api.email.service.EmailChangeEmailRenderer
 import com.catspell.api.email.service.EmailSender
 import com.catspell.api.email.service.sendLogged
+import com.catspell.api.moderation.model.SanctionType
+import com.catspell.api.moderation.service.BannedEmailService
 import io.github.bucket4j.Bucket
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
@@ -32,6 +35,7 @@ class EmailChangeService(
     private val emailSender: EmailSender,
     private val emailChangeEmailRenderer: EmailChangeEmailRenderer,
     private val passwordEncoder: PasswordEncoder,
+    private val bannedEmailService: BannedEmailService,
     @Value("\${app.change-email.per-email-capacity:3}") private val perEmailCapacity: Long,
     @Value("\${app.change-email.per-email-refill-hours:1}") private val perEmailRefillHours: Long,
     @Value("\${app.confirm-email-change-token.ttl-hours:24}") private val confirmTokenTtlHours: Long,
@@ -47,8 +51,8 @@ class EmailChangeService(
 
     /**
      * Change-email step 1 (request): the authenticated owner asks to move the account to [newEmail].
-     * Re-verify the current password (D-01/D-02), reject an address already owned by another account
-     * (D-06, ACCT-05), then mint a single-use SHA-256-hashed token and email a confirm link to the NEW
+     * Re-verify the current password (D-01/D-02), reject a banned mailbox (SANC-06, D-06: same 403 as register),
+     * reject an address already owned by another account (D-06, ACCT-05), throttle per target address, then mint a single-use SHA-256-hashed token and email a confirm link to the NEW
      * address (D-05, ACCT-03). The account email is NOT changed here — that only happens on confirm.
      */
     fun requestChange(userId: UUID, currentPassword: String, newEmail: String) {
@@ -57,6 +61,14 @@ class EmailChangeService(
 
         if (!passwordEncoder.matches(currentPassword, user.passwordHash)) {
             throw InvalidCurrentPasswordException()
+        }
+
+        // Denylist (SANC-06, D-06): a banned mailbox cannot be attached to another account through this flow either. It runs
+        // before existsByEmail (a denied mailbox whose banned account row still exists must answer 403, not 409), before the
+        // rate bucket and before prior-request invalidation, so a denied attempt consumes no throttle token, invalidates no
+        // earlier request, writes nothing and sends nothing.
+        if (bannedEmailService.isDenied(newEmail)) {
+            throw AccountRestrictedException(SanctionType.BAN)
         }
 
         // Reject a taken address BEFORE minting anything (D-06, ACCT-05). This flow is authenticated and
