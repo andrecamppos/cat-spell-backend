@@ -1,5 +1,6 @@
 package com.catspell.api.push.service
 
+import com.catspell.api.moderation.service.AccountAccessGate
 import com.catspell.api.push.model.DeviceTokenRepository
 import com.catspell.api.push.presence.PresenceRegistry
 import org.springframework.stereotype.Service
@@ -12,15 +13,22 @@ import java.util.UUID
  * - Match (D-02): push every matched user with NO live STOMP session; suppress online users.
  * - Message (D-04): send when the recipient is offline OR online-but-not-viewing that conversation.
  * - Message payload (D-01/D-05/D-06): sender name + preview, deep-link data, collapseKey = conversationId.
+ * - Sanctions (Phase 20, D-10): nothing is pushed to or about a restricted (suspended or banned) user. The check runs
+ *   before any presence or device lookup; device tokens are never touched, so pushes resume when the sanction ends.
+ *   A gate failure propagates to the listener's try/catch, which skips the push (fail closed).
  */
 @Service
 class PushNotificationService(
     private val presenceRegistry: PresenceRegistry,
     private val deviceTokenRepository: DeviceTokenRepository,
-    private val pushSendService: PushSendService
+    private val pushSendService: PushSendService,
+    private val accountAccessGate: AccountAccessGate
 ) {
 
     fun notifyMatch(userIds: List<UUID>, matchId: UUID) {
+        // D-10: no match push to or about a restricted participant, checked before any presence lookup.
+        if (userIds.any { accountAccessGate.isRestricted(it) }) return
+
         val payload = PushPayload(
             title = "It's a match!",
             body = "You have a new match on Cat Spell",
@@ -39,6 +47,9 @@ class PushNotificationService(
         senderName: String,
         preview: String
     ) {
+        // D-10: a restricted recipient gets nothing, and a restricted sender's in-flight push is skipped.
+        if (accountAccessGate.isRestricted(recipientId) || accountAccessGate.isRestricted(senderId)) return
+
         // D-04: send only when offline, or online but not currently viewing this conversation.
         val shouldSend = !presenceRegistry.isOnline(recipientId) ||
             !presenceRegistry.isViewingConversation(recipientId, conversationId)

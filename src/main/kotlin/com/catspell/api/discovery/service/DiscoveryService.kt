@@ -9,13 +9,14 @@ import com.catspell.api.common.exception.ResourceNotFoundException
 import com.catspell.api.common.exception.SelfSwipeException
 import com.catspell.api.discovery.model.*
 import com.catspell.api.match.service.MatchService
-import com.catspell.api.moderation.service.BlockService
+import com.catspell.api.moderation.service.InteractionPolicy
 import com.catspell.api.profile.model.ProfileCompleteness
 import com.catspell.api.profile.model.UserPhotoRepository
 import com.catspell.api.profile.model.UserProfileRepository
 import jakarta.persistence.EntityManager
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
 import java.util.Base64
 import java.util.UUID
 
@@ -26,10 +27,11 @@ class DiscoveryService(
     private val userProfileRepository: UserProfileRepository,
     private val userRepository: UserRepository,
     private val matchService: MatchService,
-    private val blockService: BlockService,
+    private val interactionPolicy: InteractionPolicy,
     private val entityManager: EntityManager,
     private val userPhotoRepository: UserPhotoRepository,
-    private val catPhotoRepository: CatPhotoRepository
+    private val catPhotoRepository: CatPhotoRepository,
+    private val clock: Clock
 ) {
 
     @Transactional(readOnly = true)
@@ -70,7 +72,8 @@ class DiscoveryService(
             lng = location.x,
             maxDistanceMeters = maxDistanceMeters,
             pageSize = effectivePageSize + 1,
-            offset = offset
+            offset = offset,
+            now = clock.instant()
         )
 
         val hasMore = results.size > effectivePageSize
@@ -112,9 +115,9 @@ class DiscoveryService(
             .orElseThrow { ResourceNotFoundException("Cat not found") }
 
         val ownerId = cat.user.id!!
-        // Bidirectional block → pretend-not-exist 404, indistinguishable from a genuinely absent
-        // resource; discloses nothing about the block to either party (D-01/D-02/D-03).
-        if (blockService.isBlockedEitherWay(requesterId, ownerId)) {
+        // Block or sanction (either side) → pretend-not-exist 404, indistinguishable from a genuinely absent
+        // resource; discloses nothing about the block or the sanction (D-01/D-02/D-03, D-05, D-08).
+        if (interactionPolicy.isHidden(requesterId, ownerId)) {
             throw ResourceNotFoundException("Cat not found")
         }
         val profile = userProfileRepository.findByUserId(ownerId)
@@ -158,8 +161,8 @@ class DiscoveryService(
         val profile = userProfileRepository.findByUserId(userId)
             ?: throw ResourceNotFoundException("User profile not found")
 
-        // Bidirectional block → pretend-not-exist 404 (D-01/D-02/D-03).
-        if (blockService.isBlockedEitherWay(requesterId, userId)) {
+        // Block or sanction → pretend-not-exist 404 (D-01/D-02/D-03, D-05, D-08).
+        if (interactionPolicy.isHidden(requesterId, userId)) {
             throw ResourceNotFoundException("User profile not found")
         }
 
@@ -220,10 +223,10 @@ class DiscoveryService(
                 throw SelfSwipeException()
             }
 
-            // Block guard at the top of the branch: a blocked pair can neither form nor reactivate
+            // Hidden-pair guard at the top of the branch (block or sanction): a hidden pair can neither form nor reactivate
             // a match, so the reverse-like → createMatch path below is never reached (MOD-02, D-03).
             // Pretend-not-exist 404 reusing the missing-cat message (D-01/D-02).
-            if (blockService.isBlockedEitherWay(userId, catOwnerId)) {
+            if (interactionPolicy.isHidden(userId, catOwnerId)) {
                 throw ResourceNotFoundException("Cat not found")
             }
 
@@ -268,8 +271,8 @@ class DiscoveryService(
                 throw SelfSwipeException()
             }
 
-            // Block guard at the top of the branch (MOD-02, D-03) — pretend-not-exist 404 (D-01/D-02).
-            if (blockService.isBlockedEitherWay(userId, targetUserId)) {
+            // Hidden-pair guard at the top of the branch, before the duplicate check (MOD-02, D-03, D-08) — pretend-not-exist 404 (D-01/D-02).
+            if (interactionPolicy.isHidden(userId, targetUserId)) {
                 throw ResourceNotFoundException("User not found")
             }
 

@@ -1,17 +1,20 @@
 package com.catspell.api.chat.config
 
+import com.catspell.api.chat.session.StompSessionRegistry
 import com.catspell.api.common.security.WebSocketAuthInterceptor
 import org.springframework.context.annotation.Configuration
 import org.springframework.messaging.simp.config.ChannelRegistration
 import org.springframework.messaging.simp.config.MessageBrokerRegistry
 import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry
+import org.springframework.web.socket.config.annotation.WebSocketTransportRegistration
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer
 
 @Configuration
 @EnableWebSocketMessageBroker
 class WebSocketConfig(
-    private val webSocketAuthInterceptor: WebSocketAuthInterceptor
+    private val webSocketAuthInterceptor: WebSocketAuthInterceptor,
+    private val stompSessionRegistry: StompSessionRegistry
 ) : WebSocketMessageBrokerConfigurer {
 
     override fun configureMessageBroker(registry: MessageBrokerRegistry) {
@@ -29,5 +32,10 @@ class WebSocketConfig(
 
     override fun configureClientInboundChannel(registration: ChannelRegistration) {
         registration.interceptors(webSocketAuthInterceptor)
+    }
+
+    override fun configureWebSocketTransport(registration: WebSocketTransportRegistration) {
+        // Lets a committed sanction find and close the live socket behind a STOMP session id (Phase 20, D-03).
+        registration.addDecoratorFactory(stompSessionRegistry)
     }
 }

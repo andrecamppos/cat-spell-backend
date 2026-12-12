@@ -1,6 +1,7 @@
 package com.catspell.api.auth.service
 
 import com.catspell.api.auth.model.*
+import com.catspell.api.common.exception.AccountRestrictedException
 import com.catspell.api.common.exception.DuplicateEmailException
 import com.catspell.api.common.exception.EmailNotVerifiedException
 import com.catspell.api.common.exception.InvalidCredentialsException
@@ -8,6 +9,9 @@ import com.catspell.api.common.exception.InvalidCurrentPasswordException
 import com.catspell.api.common.exception.InvalidTokenException
 import com.catspell.api.common.exception.ResourceNotFoundException
 import com.catspell.api.common.security.JwtService
+import com.catspell.api.moderation.model.SanctionType
+import com.catspell.api.moderation.service.AccountAccessGate
+import com.catspell.api.moderation.service.BannedEmailService
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
@@ -30,6 +34,8 @@ class AuthService(
     private val inviteService: com.catspell.api.invite.service.InviteService,
     private val passwordEncoder: PasswordEncoder,
     private val jwtService: JwtService,
+    private val accountAccessGate: AccountAccessGate,
+    private val bannedEmailService: BannedEmailService,
     @Value("\${jwt.refresh-token-expiry-days:30}") private val refreshTokenExpiryDays: Long,
     @Value("\${app.invite.enabled:false}") private val inviteEnabled: Boolean
 ) {
@@ -47,6 +53,13 @@ class AuthService(
         // invite path never runs, so a missing/empty/garbage inviteCode is ignored. A missing/invalid/
         // consumed code when gated throws the single generic InviteRequiredException (403, INVITE_REQUIRED).
         val invite = if (inviteEnabled) inviteService.validate(request.inviteCode) else null
+
+        // Denylist (SANC-06, D-06): a banned mailbox cannot register again, in any normalized spelling. Placed after the age
+        // gate and invite validation to limit probing, and before the duplicate-email check. Writes nothing, so repeated
+        // attempts return the same 403 and create no row.
+        if (bannedEmailService.isDenied(request.email)) {
+            throw AccountRestrictedException(SanctionType.BAN)
+        }
 
         if (userRepository.existsByEmail(request.email)) {
             throw DuplicateEmailException()
@@ -76,6 +89,11 @@ class AuthService(
             throw InvalidCredentialsException()
         }
 
+        // Sanction gate (SANC-02, D-01): only after the password matched, so an unknown email or a wrong password stays a
+        // generic 401 and sanction status is never revealed to someone who does not know the password. It runs before
+        // EMAIL_NOT_VERIFIED (A5) and before any token is minted.
+        accountAccessGate.restrictionOf(user.id!!)?.let { throw AccountRestrictedException(it) }
+
         // Login hard-gate (VERIFY-03, D-03): evaluated AFTER the password check so an unknown email or a
         // wrong password still yields a generic 401; only a correct-password-but-unverified attempt reveals
         // the distinct EMAIL_NOT_VERIFIED (403) gate, which the app uses to route to the resend screen.
@@ -96,6 +114,11 @@ class AuthService(
     fun refreshToken(request: RefreshRequest): AuthResponse {
         val storedToken = refreshTokenRepository.findByToken(request.refreshToken)
             ?: throw InvalidTokenException()
+
+        // Sanction gate BEFORE the revoked branch (D-09): sanctioning revoked this user's refresh tokens, so a sanctioned
+        // refresh would otherwise hit the reuse branch, answer 401 "Token reuse detected" and revoke the user's other
+        // sessions. The refusal revokes nothing and never mentions reuse.
+        accountAccessGate.restrictionOf(storedToken.user.id!!)?.let { throw AccountRestrictedException(it) }
 
         if (storedToken.revoked) {
             revokeAllUserTokens(storedToken.user)
@@ -199,6 +222,12 @@ class AuthService(
             throw InvalidTokenException()
         }
 
+        // Denylist (SANC-06, D-06): the target may have become denied after the request was issued. Checked before the claim
+        // so a denied target leaves the single-use token unconsumed and every other row untouched.
+        if (bannedEmailService.isDenied(request.newEmail)) {
+            throw AccountRestrictedException(SanctionType.BAN)
+        }
+
         // Atomically claim the token. If another concurrent request already consumed it, the conditional
         // update matches zero rows and we reject — the email swaps at most once (D-08).
         if (emailChangeRequestRepository.markUsed(request.id!!, Instant.now()) == 0) {
@@ -214,6 +243,12 @@ class AuthService(
         userRepository.save(user)
 
         revokeAllUserTokens(user)
+
+        // A banned account must not shed its denied address by swapping it (Pitfall 10): deny the new mailbox under the
+        // same ban so lifting the ban releases both rows. The swap itself is not blocked; suspensions are unaffected.
+        accountAccessGate.restrictionOf(user.id!!)
+            ?.takeIf { it.type == SanctionType.BAN }
+            ?.let { bannedEmailService.deny(request.newEmail, user.id!!, it.sanctionId) }
     }
 
     private fun hashToken(rawToken: String): String {

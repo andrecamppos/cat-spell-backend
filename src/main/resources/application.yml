@@ -60,6 +60,9 @@ app:
     minimum-age: ${AGE_MINIMUM_AGE:18}
   invite:
     enabled: ${INVITE_ENABLED:false}
+  sanction:
+    gate-ttl-seconds: ${SANCTION_GATE_TTL_SECONDS:60}   # AccountAccessGate cache TTL; cross-instance staleness bound (the committing instance evicts at once)
+    gate-max-size: ${SANCTION_GATE_MAX_SIZE:100000}   # AccountAccessGate cache entry bound
   waitlist:
     confirm-url: ${WAITLIST_CONFIRM_URL:http://localhost:8080/api/waitlist/confirm}
     confirm-success-url: ${WAITLIST_CONFIRM_SUCCESS_URL:http://localhost:3000/waitlist/confirmed}   # web landing-page URL (D-01/D-02)

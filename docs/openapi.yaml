@@ -31,6 +31,17 @@ info:
     before the request body or parameters are read. See the **Admin** tag for
     the full flow.
 
+    ## Account restrictions
+    An account under an active sanction (a timed suspension or a permanent ban)
+    is refused with `403` and an `application/problem+json` body whose `code` is
+    `ACCOUNT_SUSPENDED` or `ACCOUNT_BANNED` (see the `AccountRestricted`
+    response). Every authenticated operation can return it, so it is not
+    repeated per endpoint; it is documented on login, refresh, register and
+    `GET /api/auth/me`. Other users no longer see a sanctioned account: it
+    vanishes from discovery, matches and conversations and answers as an absent
+    user (`404`). A suspension is dormant and reversible; a ban ends matches
+    permanently.
+
     ## Age gate & invite gate
     Registration requires a `dateOfBirth`. Applicants younger than the configured
     minimum age (default 18) are rejected with `422` and
@@ -163,8 +174,9 @@ paths:
         email before it can log in (see `/api/auth/verify-email`).
 
         Checks run in this order: the age gate (`422`), then the invite gate if
-        enabled (`403`), then the duplicate-email check (`409`). Nothing is
-        persisted when any of them fails. When the invite gate is on, the invite
+        enabled (`403`), then the banned-address check (`403`,
+        `code: ACCOUNT_BANNED`), then the duplicate-email check (`409`). Nothing
+        is persisted when any of them fails. When the invite gate is on, the invite
         is claimed in the same transaction as the account insert, so a code
         claimed by a concurrent request rolls back the whole registration.
       security: []
@@ -186,7 +198,9 @@ paths:
         '403':
           description: |
             Invite gate is enabled and the invite code is missing, unknown, or
-            already used. All three return this same body.
+            already used (all three return the same `INVITE_REQUIRED` body), or
+            the address is on the ban denylist in any spelling
+            (`ACCOUNT_BANNED`, no `suspendedUntil`).
           content:
             application/problem+json:
               schema:
@@ -198,6 +212,12 @@ paths:
                     status: 403
                     detail: A valid invite is required to sign up
                     code: INVITE_REQUIRED
+                accountBanned:
+                  value:
+                    title: Forbidden
+                    status: 403
+                    detail: Account banned
+                    code: ACCOUNT_BANNED
         '422':
           description: Applicant is below the minimum age
           content:
@@ -229,6 +249,9 @@ paths:
         Returns a token pair on success. If the account exists and the password
         is correct but the email is not yet verified, responds `403` with
         `code: EMAIL_NOT_VERIFIED` so clients can route to the resend screen.
+        A sanctioned account with the correct password gets `403` with
+        `code: ACCOUNT_SUSPENDED` or `ACCOUNT_BANNED` instead; that check runs
+        before the unverified-email check and before any token is issued.
       security: []
       requestBody:
         required: true
@@ -250,7 +273,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
         '403':
-          description: Email address not verified
+          description: |
+            Email address not verified (`EMAIL_NOT_VERIFIED`), or the account is
+            under an active sanction (`ACCOUNT_SUSPENDED` or `ACCOUNT_BANNED`).
           content:
             application/problem+json:
               schema:
@@ -262,6 +287,21 @@ paths:
                     status: 403
                     detail: Email address not verified
                     code: EMAIL_NOT_VERIFIED
+                accountSuspended:
+                  value:
+                    title: Forbidden
+                    status: 403
+                    detail: Account suspended
+                    code: ACCOUNT_SUSPENDED
+                    reasonCode: SPAM
+                    suspendedUntil: '2026-12-20T10:00:00Z'
+                accountBanned:
+                  value:
+                    title: Forbidden
+                    status: 403
+                    detail: Account banned
+                    code: ACCOUNT_BANNED
+                    reasonCode: HARASSMENT
         '429':
           $ref: '#/components/responses/RateLimited'
 
@@ -273,7 +313,9 @@ paths:
       description: |
         Issues a new access + refresh token pair and invalidates the previous
         refresh token. If a previously-used (replayed) token is submitted, **all**
-        tokens for the user are revoked.
+        tokens for the user are revoked. A sanctioned account gets `403`
+        (`ACCOUNT_SUSPENDED` or `ACCOUNT_BANNED`) instead of `401`, and the
+        attempt is never treated as token reuse.
       security: []
       requestBody:
         required: true
@@ -294,6 +336,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
+        '403':
+          $ref: '#/components/responses/AccountRestricted'
         '429':
           $ref: '#/components/responses/RateLimited'
 
@@ -455,8 +499,11 @@ paths:
         Authenticated. Requires the current password and a new email. Sends a
         confirmation link to the **new** address; the account email is not
         changed until that link is confirmed (see `/api/auth/confirm-email-change`).
-        A wrong current password yields `403` with `code: INVALID_CURRENT_PASSWORD`;
-        a new address already in use yields `409`.
+        Checks run in this order: the current password (`403`,
+        `INVALID_CURRENT_PASSWORD`), then the banned-address check (`403`,
+        `ACCOUNT_BANNED`, no `suspendedUntil`; a mailbox on the ban denylist in
+        any spelling cannot become an account's email), then the taken-address
+        check (`409`), then the per-address throttle (`429`).
       requestBody:
         required: true
         content:
@@ -475,7 +522,10 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          description: Current password is incorrect
+          description: |
+            Current password is incorrect (`INVALID_CURRENT_PASSWORD`), or the
+            new address is on the ban denylist (`ACCOUNT_BANNED`, no
+            `suspendedUntil`).
           content:
             application/problem+json:
               schema:
@@ -487,6 +537,12 @@ paths:
                     status: 403
                     detail: Current password is incorrect
                     code: INVALID_CURRENT_PASSWORD
+                accountBanned:
+                  value:
+                    title: Forbidden
+                    status: 403
+                    detail: Account banned
+                    code: ACCOUNT_BANNED
         '409':
           description: New email address already in use
           content:
@@ -505,7 +561,10 @@ paths:
         Consumes a single-use token emailed to the new address, swaps the
         account email, marks it verified, and revokes **all** sessions (forcing
         a fresh login). Returns no body and mints no tokens. Reused or expired
-        tokens are rejected with `401`.
+        tokens are rejected with `401`. When the new address has become banned
+        since the link was issued, the call is refused with `403`
+        `ACCOUNT_BANNED` and the token is not consumed (it expires normally
+        and works again if the ban is lifted).
       security: []
       requestBody:
         required: true
@@ -524,6 +583,21 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
+        '403':
+          description: |
+            The new address is on the ban denylist (`ACCOUNT_BANNED`, no
+            `suspendedUntil`). The token is not consumed.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/CodedProblemDetail'
+              examples:
+                accountBanned:
+                  value:
+                    title: Forbidden
+                    status: 403
+                    detail: Account banned
+                    code: ACCOUNT_BANNED
 
   /api/auth/me:
     get:
@@ -542,6 +616,8 @@ paths:
                   userId:
                     type: string
                     format: uuid
+        '403':
+          $ref: '#/components/responses/AccountRestricted'
 
   # ─── Profile ─────────────────────────────────────────────────────────
   /api/profile:
@@ -2156,6 +2232,37 @@ components:
           schema:
             $ref: '#/components/schemas/ProblemDetail'
 
+    AccountRestricted:
+      description: |
+        The account is under an active sanction. `code` is `ACCOUNT_SUSPENDED`
+        (with `suspendedUntil`) or `ACCOUNT_BANNED` (no `suspendedUntil`), and
+        `reasonCode` is a coarse category. No free-text reason is ever returned.
+        Every authenticated operation can return this response while the
+        sanction is active; there is no read-only exception. Treat it as a
+        terminal account state, not a token problem: the same access token works
+        again when the sanction ends, but refresh tokens issued before the
+        sanction were revoked and the client must sign in again.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/CodedProblemDetail'
+          examples:
+            accountSuspended:
+              value:
+                title: Forbidden
+                status: 403
+                detail: Account suspended
+                code: ACCOUNT_SUSPENDED
+                reasonCode: SPAM
+                suspendedUntil: '2026-12-20T10:00:00Z'
+            accountBanned:
+              value:
+                title: Forbidden
+                status: 403
+                detail: Account banned
+                code: ACCOUNT_BANNED
+                reasonCode: HARASSMENT
+
     AdminUnauthorized:
       description: |
         Missing, invalid or expired admin token, a token for a disabled admin or a
@@ -2290,13 +2397,29 @@ components:
         `INVALID_CURRENT_PASSWORD`, `UNDER_MINIMUM_AGE`, `INVITE_REQUIRED`,
         `WAITLIST_ENTRY_NOT_CONVERTIBLE`, `WAITLIST_INVITE_DELIVERY_FAILED`, and for admin
         management `SELF_ACTION_NOT_ALLOWED`, `LAST_ACTIVE_ADMIN`, `ADMIN_EMAIL_EXISTS`,
-        `ADMIN_STATE_UNCHANGED`.
+        `ADMIN_STATE_UNCHANGED`. Account sanctions add `ACCOUNT_SUSPENDED` and
+        `ACCOUNT_BANNED`, which also carry `reasonCode` and, for a suspension
+        only, `suspendedUntil`.
       allOf:
         - $ref: '#/components/schemas/ProblemDetail'
         - type: object
           properties:
             code:
               type: string
+            reasonCode:
+              type: string
+              description: Coarse sanction category; present when the sanction recorded one.
+              enum:
+                - HARASSMENT
+                - SPAM
+                - FAKE_PROFILE
+                - INAPPROPRIATE_CONTENT
+                - TERMS_VIOLATION
+                - OTHER
+            suspendedUntil:
+              type: string
+              format: date-time
+              description: When the suspension ends. Present only for `ACCOUNT_SUSPENDED`.
 
     ForgotPasswordRequest:
       type: object

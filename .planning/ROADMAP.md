@@ -74,7 +74,7 @@ _Full phase details: `.planning/milestones/v2.2-ROADMAP.md`_
 - Decimal phases (19.1, 19.2): Urgent insertions (marked with INSERTED)
 
 - [x] **Phase 19: Admin Identity & Audit** - Separate admin accounts with TOTP login, short-lived rotating sessions, an append-only audit log, and the shared admin token retired (completed 2026-12-11)
-- [ ] **Phase 20: Sanction Enforcement** - Suspended and banned users are locked out of login, live sessions, discovery, matches, chat and push
+- [x] **Phase 20: Sanction Enforcement** - Suspended and banned users are locked out of login, live sessions, discovery, matches, chat and push (completed 2026-12-12)
 - [ ] **Phase 21: Admin Actions & User Notices** - Admins suspend, ban, lift, warn and remove photos with a reason, and affected users are told why
 - [ ] **Phase 22: Reports Triage** - Reports become a claimable, filterable queue grouped by reported user, including reports on a specific photo
 - [ ] **Phase 23: Photo Review Queue** - Photos stay visible on upload and are reviewed afterward by admins, reported photos first
@@ -138,7 +138,39 @@ Plans:
   4. Banning a user ends their active matches; suspending keeps them dormant and they return when the suspension ends.
   5. A banned email address cannot register a new account.
 
-**Plans**: TBD
+**Plans**: 13/13 plans complete (4 gap-closure plans pending)
+
+Plans:
+**Wave 1**
+- [x] 20-01-PLAN.md — V27 migration (user_sanctions, banned_emails), entities, active-sanction loader, denylist service, shared HTTP test fixtures
+
+**Wave 2**
+- [x] 20-02-PLAN.md — AccountAccessGate (Caffeine), SanctionService suspend/ban/lift with AFTER_COMMIT eviction, InteractionPolicy
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [x] 20-03-PLAN.md — 403 ACCOUNT_* body, login/refresh/register/confirm-email-change enforcement, JWT filter gate
+- [x] 20-04-PLAN.md — STOMP forced session close (failing-first) and CONNECT/SEND/SUBSCRIBE gating
+- [x] 20-05-PLAN.md — Feed SQL twin in both UNION branches, profile and swipe pretend-not-exist guards
+- [x] 20-06-PLAN.md — Chat and match enforcement, conversation/match list filtering, reconnect redelivery suppression
+- [x] 20-07-PLAN.md — Push suppression for sanctioned users with device tokens retained
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [x] 20-08-PLAN.md — Visibility matrix, route sweep and lifecycle semantics acceptance tests
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [x] 20-09-PLAN.md — CONFIGURATION, API and OpenAPI documentation with a drift test; phase gate
+
+**Gap closure** *(code-review warnings WR-01 to WR-03; WR-04 accepted, D-06 stays)*
+
+**Gap wave 1**
+- [x] 20-10-PLAN.md — Email-change denylist guards in change-email and confirm-email-change (WR-01)
+- [x] 20-11-PLAN.md — V28 migration: per-sanction denylist ownership (WR-03) and open-BAN unique index (WR-02 database guarantee)
+
+**Gap wave 2** *(blocked on gap wave 1 completion)*
+- [x] 20-12-PLAN.md — ban() serialized per user by a row lock; concurrent-ban race tests (WR-02)
+
+**Gap wave 3** *(blocked on gap wave 2 completion)*
+- [x] 20-13-PLAN.md — OpenAPI, API and CONFIGURATION documentation plus drift guard for the gap closure; phase gate
 
 ### Phase 21: Admin Actions & User Notices
 
@@ -206,7 +238,7 @@ Phases execute in numeric order: 19 → 20 → 21 → 22 → 23
 | 17. Waitlist / Landing-Page API | v2.2 | 9/9 | ✅ Complete | 2026-10-02 |
 | 18. Address tech debt: post-block redelivery + waitlist review warnings | v2.2 | 12/12 | ✅ Complete | 2026-10-05 |
 | 19. Admin Identity & Audit | v2.3 | 16/16 | Complete    | 2026-12-11 |
-| 20. Sanction Enforcement | v2.3 | 0/TBD | Not started | - |
+| 20. Sanction Enforcement | v2.3 | 13/13 | Complete    | 2026-12-12 |
 | 21. Admin Actions & User Notices | v2.3 | 0/TBD | Not started | - |
 | 22. Reports Triage | v2.3 | 0/TBD | Not started | - |
 | 23. Photo Review Queue | v2.3 | 0/TBD | Not started | - |

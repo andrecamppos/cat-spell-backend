@@ -2,19 +2,19 @@
 gsd_state_version: "1.0"
 milestone: v2.3
 milestone_name: Admin Moderation
-current_phase: 20
-current_phase_name: Sanction Enforcement
-status: "Phase 19 shipped — PR #22"
-stopped_at: Phase 19 complete, ready to plan Phase 20
-last_updated: "2026-12-11T14:53:58.417Z"
-last_activity: 2026-12-11
-state_head: 21911bc3e797e63b0393546c288a7200d5fbb996
+current_phase: 21
+current_phase_name: Admin Actions & User Notices
+status: "Phase 20 shipped — PR #23"
+stopped_at: Phase 20 complete, ready to plan Phase 21
+last_updated: "2026-12-12T14:33:38.437Z"
+last_activity: 2026-12-12
+state_head: f3f47fac1d7d29244588784bce1ab53f24fadbe1
 progress:
   total_phases: 5
-  completed_phases: 1
-  total_plans: 16
-  completed_plans: 16
-  percent: 4
+  completed_phases: 2
+  total_plans: 29
+  completed_plans: 29
+  percent: 9
 ---
 
 # Project State
@@ -24,16 +24,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 
 **Core value:** Cat-preferred discovery — cat cards for cat owners, human cards for cat lovers without cats.
-**Current focus:** Phase 19 — Admin Identity & Audit
+**Current focus:** Phase 20 — Sanction Enforcement
 
 ## Current Position
 
-Phase: 20 — Sanction Enforcement
+Phase: 21 — Admin Actions & User Notices
 Plan: Not started
-Status: Phase 19 shipped — PR #22
-Last activity: 2026-12-11
+Status: Phase 20 shipped — PR #23
+Last activity: 2026-12-12
 
-Progress: [░░░░░░░░░░] 4%
+Progress: [█░░░░░░░░░] 9%
 
 ## Milestone History
 
@@ -66,6 +66,19 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 19 P14 | 45 min | 3 tasks | 4 files |
 | Phase 19 P15 | 100min | 3 tasks | 4 files |
 | Phase 19 P16 | 80 min | 3 tasks | 3 files |
+| Phase 20 P01 | 13 min | 3 tasks | 12 files |
+| Phase 20 P02 | 17 min | 3 tasks | 12 files |
+| Phase 20 P03 | 45 min | 3 tasks | 7 files |
+| Phase 20 P04 | 14 min | 2 tasks | 10 files |
+| Phase 20 P05 | 14 min | 2 tasks | 4 files |
+| Phase 20 P06 | 16 min | 2 tasks | 5 files |
+| Phase 20 P07 | 5 min | 2 tasks | 3 files |
+| Phase 20 P08 | 40 min | 2 tasks | 3 files |
+| Phase 20 P09 | 36 min | 2 tasks | 4 files |
+| Phase 20 P10 | 9 min | 2 tasks | 3 files |
+| Phase 20 P11 | 9 min | 3 tasks | 8 files |
+| Phase 20 P12 | 25 min | 2 tasks | 5 files |
+| Phase 20 P13 | 5 min | 2 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -103,6 +116,23 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 19]: [19-14] Successful refreshes are not audited (RESEARCH question 4); a claimed token stays consumed even when its session turns out not live, so a later replay is a no-op rather than a spurious reuse row
 - [Phase 19]: 19-15: sweeps derive routes from RequestMappingHandlerMapping; mutating admin routes must appear in the audit coverage table (equality enforced); signature tamper alters first signature char
 - [Phase 19]: [19-16] Docs consistency test compares the documented admin route set to the expected 16 by equality; OpenAPI 3.1 uses type arrays for nullable; the two admin secrets documented as required in every environment (no default)
+- [Phase 20]: [20-01] banned_emails stores only SHA-256 hex of the WaitlistEmailNormalizer-normalized email; user_sanctions.user_id has no cascade; reason_code is enum-only (no CHECK); active boundary is strict ends_at > :now supplied by the Clock
+- [Phase 20]: 20-02: gate expiry decided at read time from the Clock; strongest-row order is BAN, latest ends_at, newest starts_at, larger id
+- [Phase 20]: 20-02: ban is idempotent (returns existing open BAN); lift clears all open rows and releases the denylist row (A3); InteractionPolicy depends on BlockRepository to avoid a MatchService cycle
+- [Phase 20]: 20-03: 403 body keys title/status/detail/code/reasonCode/suspendedUntil are the client contract; ban omits suspendedUntil; no free-text reason ever exposed
+- [Phase 20]: 20-03: SANCTION_EXEMPT_PATH_PREFIXES is an empty named constant (no user logout endpoint, A4); DELETE /api/devices/{deviceId} is gated
+- [Phase 20]: 20-03: confirm-email-change under an active BAN denies the new address under the same sanction id; suspensions deny nothing
+- [Phase 20]: A8 confirmed: raw WebSocketSession.close from the committing thread ends the STOMP session; restricted STOMP frames are dropped by returning null from preSend, never by throwing
+- [Phase 20]: 20-05: feed filters sanctioned candidates in SQL in both UNION branches with Clock-fed :now (strict ends_at > now); requester not filtered in SQL
+- [Phase 20]: [20-06] ChatService swaps BlockService for InteractionPolicy keeping 404 texts; lists filter restricted peers via one restrictedAmong call preserving order; redelivery returns 0 for restricted recipient and marks restricted senders' messages delivered (A1)
+- [Phase 20]: [20-07] PushNotificationService gates on AccountAccessGate: notifyMessage skips for restricted recipient or sender, notifyMatch skips if any participant restricted; device tokens never mutated, gate errors fail closed via the listener try/catch
+- [Phase 20]: [20-08] Hidden history is compared to the blocked/ended-conversation 404, not a random conversation id (non-participant id answers 400 in existing code)
+- [Phase 20]: [20-08] Denylist survival proven via TRUNCATE users CASCADE (no cascade on user_sanctions); lift-then-register lifts before truncating
+- [Phase 20]: [20-09] Docs state plan defaults as current behavior (empty logout exemption A4, login check before unverified-email, refresh 403 not 401, single-instance gate A11); no apply or lift endpoint documented; SanctionDocsConsistencyTest guards placeholders, codes and reason codes
+- [Phase 20]: WR-01: change-email denylist guard placed before existsByEmail so 403 ACCOUNT_BANNED is never masked by 409; denied confirm leaves the token unconsumed
+- [Phase 20]: 20-11: banned_emails rows owned per sanction (key = email_hash + source_sanction_id, isDenied by hash existence); V28 also ships uq_user_sanctions_open_ban
+- [Phase 20]: 20-12: ban() serialized per user by users-row FOR NO KEY UPDATE lock plus V28 index backstop (not catch-the-violation); suspend and lift unlocked
+- [Phase 20]: 20-13: register docs and 403 untouched (D-06, WR-04 accepted); API.md gets one email-change bullet instead of new route sections
 
 ### Pending Todos
 
@@ -134,8 +164,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-11T11:47:56.935Z
-Stopped at: Phase 19 complete, ready to plan Phase 20
+Last session: 2026-12-12T00:52:09.122Z
+Stopped at: Phase 20 complete, ready to plan Phase 21
 Resume file: None
 
 ---
