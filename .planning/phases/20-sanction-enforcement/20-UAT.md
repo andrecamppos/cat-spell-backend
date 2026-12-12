@@ -1,31 +1,27 @@
 ---
-status: testing
+status: complete
 phase: 20-sanction-enforcement
 source: [20-VERIFICATION.md]
 started: 2026-12-12T01:38:24Z
-updated: 2026-12-12T01:38:24Z
+updated: 2026-12-12T08:17:39.070Z
 ---
 
 ## Current Test
 
-number: 1
-name: Decide on CR-01 and WR-01: concurrency holes in the denylist write paths
-expected: |
-  Accept both as known limitations until Phase 21 exposes admin ban/lift endpoints, or open a small gap plan (or fold it into Phase 21): (a) AuthService.confirmEmailChange calls userRepository.lockById and reads open sanctions from the database before denying the new mailbox, (b) SanctionService.lift calls userRepository.lockById before reading open rows, plus race tests for confirm-vs-ban, confirm-vs-lift and lift-vs-ban.
-awaiting: user response
+[testing complete]
 
 ## Tests
 
 ### 1. Decide on CR-01 and WR-01: concurrency holes in the denylist write paths
 expected: Accept as known limitations until Phase 21, or close with lockById in confirmEmailChange and lift plus race tests.
-result: [pending]
+result: pass
 
 ## Summary
 
 total: 1
-passed: 0
+passed: 1
 issues: 0
-pending: 1
+pending: 0
 skipped: 0
 blocked: 0
 
