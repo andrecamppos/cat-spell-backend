@@ -114,6 +114,20 @@ class SanctionDocsConsistencyTest {
     }
 
     @Test
+    fun `change-email 403 names both the wrong password and the banned address`() {
+        val text = openApiText("paths./api/auth/change-email.post.responses.403")
+        assertTrue("INVALID_CURRENT_PASSWORD" in text) { "change-email 403 does not mention INVALID_CURRENT_PASSWORD" }
+        assertTrue("ACCOUNT_BANNED" in text) { "change-email 403 does not mention ACCOUNT_BANNED" }
+    }
+
+    @Test
+    fun `confirm-email-change declares a 403 that names the ban`() {
+        val text = openApiText("paths./api/auth/confirm-email-change.post.responses.403")
+        assertTrue(text.isNotEmpty()) { "confirm-email-change has no 403 response" }
+        assertTrue("ACCOUNT_BANNED" in text) { "confirm-email-change 403 does not mention ACCOUNT_BANNED" }
+    }
+
+    @Test
     fun `the API reference documents the restriction contract`() {
         val tokens = listOf("ACCOUNT_SUSPENDED", "ACCOUNT_BANNED", "reasonCode", "suspendedUntil", "ACCOUNT_RESTRICTED") +
             SanctionReasonCode.entries.map { it.name }

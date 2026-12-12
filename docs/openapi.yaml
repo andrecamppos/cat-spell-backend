@@ -499,8 +499,11 @@ paths:
         Authenticated. Requires the current password and a new email. Sends a
         confirmation link to the **new** address; the account email is not
         changed until that link is confirmed (see `/api/auth/confirm-email-change`).
-        A wrong current password yields `403` with `code: INVALID_CURRENT_PASSWORD`;
-        a new address already in use yields `409`.
+        Checks run in this order: the current password (`403`,
+        `INVALID_CURRENT_PASSWORD`), then the banned-address check (`403`,
+        `ACCOUNT_BANNED`, no `suspendedUntil`; a mailbox on the ban denylist in
+        any spelling cannot become an account's email), then the taken-address
+        check (`409`), then the per-address throttle (`429`).
       requestBody:
         required: true
         content:
@@ -519,7 +522,10 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          description: Current password is incorrect
+          description: |
+            Current password is incorrect (`INVALID_CURRENT_PASSWORD`), or the
+            new address is on the ban denylist (`ACCOUNT_BANNED`, no
+            `suspendedUntil`).
           content:
             application/problem+json:
               schema:
@@ -531,6 +537,12 @@ paths:
                     status: 403
                     detail: Current password is incorrect
                     code: INVALID_CURRENT_PASSWORD
+                accountBanned:
+                  value:
+                    title: Forbidden
+                    status: 403
+                    detail: Account banned
+                    code: ACCOUNT_BANNED
         '409':
           description: New email address already in use
           content:
@@ -549,7 +561,10 @@ paths:
         Consumes a single-use token emailed to the new address, swaps the
         account email, marks it verified, and revokes **all** sessions (forcing
         a fresh login). Returns no body and mints no tokens. Reused or expired
-        tokens are rejected with `401`.
+        tokens are rejected with `401`. When the new address has become banned
+        since the link was issued, the call is refused with `403`
+        `ACCOUNT_BANNED` and the token is not consumed (it expires normally
+        and works again if the ban is lifted).
       security: []
       requestBody:
         required: true
@@ -568,6 +583,21 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
+        '403':
+          description: |
+            The new address is on the ban denylist (`ACCOUNT_BANNED`, no
+            `suspendedUntil`). The token is not consumed.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/CodedProblemDetail'
+              examples:
+                accountBanned:
+                  value:
+                    title: Forbidden
+                    status: 403
+                    detail: Account banned
+                    code: ACCOUNT_BANNED
 
   /api/auth/me:
     get:
