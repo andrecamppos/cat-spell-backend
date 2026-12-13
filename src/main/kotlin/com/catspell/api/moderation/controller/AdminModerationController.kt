@@ -7,6 +7,9 @@ import com.catspell.api.moderation.model.BanUserRequest
 import com.catspell.api.moderation.model.BanUserResponse
 import com.catspell.api.moderation.model.LiftSanctionRequest
 import com.catspell.api.moderation.model.LiftSanctionResponse
+import com.catspell.api.moderation.model.PhotoKind
+import com.catspell.api.moderation.model.RemovePhotoRequest
+import com.catspell.api.moderation.model.RemovePhotoResponse
 import com.catspell.api.moderation.model.SuspendUserRequest
 import com.catspell.api.moderation.model.SuspendUserResponse
 import com.catspell.api.moderation.model.WarnUserRequest
@@ -101,5 +104,25 @@ class AdminModerationController(
             meta = metaResolver.from(request)
         )
         return ResponseEntity.ok(LiftSanctionResponse(result.liftedCount))
+    }
+
+    @PostMapping("/photos/{type}/{photoId}/remove")
+    fun removePhoto(
+        @PathVariable type: String,
+        @PathVariable photoId: UUID,
+        @Valid @RequestBody body: RemovePhotoRequest,
+        @AuthenticationPrincipal principal: AdminPrincipal,
+        request: HttpServletRequest
+    ): ResponseEntity<RemovePhotoResponse> {
+        val kind = PhotoKind.fromPathSegment(type) ?: throw IllegalArgumentException("Unknown photo type")
+        val result = adminModerationActions.removePhoto(
+            principal = principal,
+            kind = kind,
+            photoId = photoId,
+            reasonCode = body.reasonCode!!,
+            reason = body.reason!!.trim(),
+            meta = metaResolver.from(request)
+        )
+        return ResponseEntity.ok(RemovePhotoResponse(result.photoId, "REMOVED", result.applied))
     }
 }

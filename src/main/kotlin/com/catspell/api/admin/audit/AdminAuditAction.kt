@@ -29,5 +29,6 @@ enum class AdminAuditAction {
     USER_WARNED,
     USER_SUSPENDED,
     USER_BANNED,
-    SANCTIONS_LIFTED
+    SANCTIONS_LIFTED,
+    PHOTO_REMOVED
 }

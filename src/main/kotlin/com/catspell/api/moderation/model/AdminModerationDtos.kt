@@ -68,3 +68,16 @@ data class LiftSanctionRequest(
 
 /** How many open sanctions were lifted; 0 means there was nothing to lift. */
 data class LiftSanctionResponse(val liftedCount: Int)
+
+/** Remove a user or cat photo (D-01, D-03). The reason is mandatory free text and is also shown to the photo's owner. */
+data class RemovePhotoRequest(
+    @field:NotNull
+    val reasonCode: SanctionReasonCode? = null,
+
+    @field:NotBlank
+    @field:Size(max = 1000)
+    val reason: String? = null
+)
+
+/** The photo, its status (always REMOVED) and whether this call removed it; [applied] is false for an already removed photo. */
+data class RemovePhotoResponse(val photoId: UUID, val status: String, val applied: Boolean)

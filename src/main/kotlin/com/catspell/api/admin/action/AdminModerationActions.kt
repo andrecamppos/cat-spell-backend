@@ -11,9 +11,11 @@ import com.catspell.api.common.exception.ResourceNotFoundException
 import com.catspell.api.moderation.event.ModerationNoticeEvent
 import com.catspell.api.moderation.event.NoticeKind
 import com.catspell.api.moderation.event.noticeLabel
+import com.catspell.api.moderation.model.PhotoKind
 import com.catspell.api.moderation.model.SanctionReasonCode
 import com.catspell.api.moderation.model.SanctionType
 import com.catspell.api.moderation.model.UserSanctionRepository
+import com.catspell.api.moderation.service.PhotoRemovalService
 import com.catspell.api.moderation.service.SanctionService
 import com.catspell.api.moderation.service.WarningService
 import org.springframework.context.ApplicationEventPublisher
@@ -36,6 +38,9 @@ data class BanResult(val sanctionId: UUID, val applied: Boolean)
 /** Result of a lift action: how many open sanctions were lifted (0 is a silent no-op, D-04). */
 data class LiftResult(val liftedCount: Int)
 
+/** Result of a photo removal: the photo id and whether this call removed it (false: it was already removed, A2). */
+data class RemovePhotoResult(val photoId: UUID, val applied: Boolean)
+
 /**
  * Audited moderation mutations (SANC-07, D-01, D-03, D-05). Each method opens ONE transaction, runs the domain call inside
  * it (the services join the outer transaction) and then writes exactly one audit row through the MANDATORY-propagation
@@ -54,6 +59,7 @@ class AdminModerationActions(
     private val userRepository: UserRepository,
     private val warningService: WarningService,
     private val sanctionService: SanctionService,
+    private val photoRemovalService: PhotoRemovalService,
     private val userSanctionRepository: UserSanctionRepository,
     private val auditService: AdminAuditService,
     private val eventPublisher: ApplicationEventPublisher,
@@ -191,6 +197,41 @@ class AdminModerationActions(
             details = "liftedCount=$lifted"
         )
         return LiftResult(lifted)
+    }
+
+    /**
+     * Soft-removes a user or cat photo (D-01, D-13) and writes one `PHOTO_REMOVED` audit row. The photo's owner (for a cat
+     * photo, the cat's owner) is told after commit, even when sanctioned. A photo that is already removed is a silent no-op:
+     * no audit row, no notice (A2). A photo that is not ACTIVE is a 409 and an unknown photo a 404; both throw before any
+     * write, so nothing is audited or sent. The photo row lock lives in [PhotoRemovalService], so concurrent removals
+     * collapse to one effect. No storage object is touched here (D-15).
+     */
+    @Transactional
+    fun removePhoto(
+        principal: AdminPrincipal,
+        kind: PhotoKind,
+        photoId: UUID,
+        reasonCode: SanctionReasonCode,
+        reason: String,
+        meta: AdminRequestMeta
+    ): RemovePhotoResult {
+        val text = reason.trim()
+        val outcome = photoRemovalService.remove(kind, photoId, principal.adminId, reasonCode, text)
+        if (!outcome.applied) return RemovePhotoResult(photoId, applied = false)
+        auditService.record(
+            action = AdminAuditAction.PHOTO_REMOVED,
+            outcome = AdminAuditOutcome.SUCCESS,
+            actorAdminId = principal.adminId,
+            meta = meta,
+            targetType = kind.auditTargetType,
+            targetId = photoId.toString(),
+            reason = text,
+            details = "ownerUserId=${outcome.ownerUserId}; reasonCode=${reasonCode.name}"
+        )
+        eventPublisher.publishEvent(
+            ModerationNoticeEvent(outcome.ownerUserId, NoticeKind.PHOTO_REMOVED, photoId, reasonCode.noticeLabel(), text, null)
+        )
+        return RemovePhotoResult(photoId, applied = true)
     }
 
     private companion object {
