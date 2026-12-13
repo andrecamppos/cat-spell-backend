@@ -7,8 +7,12 @@ import com.catspell.api.admin.audit.AdminRequestMeta
 import com.catspell.api.admin.security.AdminPrincipal
 import com.catspell.api.auth.model.UserRepository
 import com.catspell.api.common.exception.ResourceNotFoundException
+import com.catspell.api.moderation.event.ModerationNoticeEvent
+import com.catspell.api.moderation.event.NoticeKind
+import com.catspell.api.moderation.event.noticeLabel
 import com.catspell.api.moderation.model.SanctionReasonCode
 import com.catspell.api.moderation.service.WarningService
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.util.UUID
@@ -24,12 +28,17 @@ data class WarnResult(val warningId: UUID)
  *
  * The acting admin comes only from the authenticated [AdminPrincipal]. A business rejection (unknown user) throws before
  * the audit write and leaves no row. Audit `details` never name a reporter.
+ *
+ * The user notice (ADM-06) is published from here, inside the transaction, after the audit row; it is delivered only after
+ * commit, so a rolled-back action sends nothing. Publishing from this wrapper and not from the domain services keeps
+ * no-ops and lifts silent (D-08).
  */
 @Service
 class AdminModerationActions(
     private val userRepository: UserRepository,
     private val warningService: WarningService,
-    private val auditService: AdminAuditService
+    private val auditService: AdminAuditService,
+    private val eventPublisher: ApplicationEventPublisher
 ) {
 
     /**
@@ -57,6 +66,9 @@ class AdminModerationActions(
             targetId = userId.toString(),
             reason = text,
             details = "warningId=$warningId; reasonCode=${reasonCode.name}"
+        )
+        eventPublisher.publishEvent(
+            ModerationNoticeEvent(userId, NoticeKind.WARNING, warningId, reasonCode.noticeLabel(), text, null)
         )
         return WarnResult(warningId)
     }

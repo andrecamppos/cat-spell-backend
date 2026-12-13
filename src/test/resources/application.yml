@@ -55,6 +55,8 @@ app:
   confirm-email-change-url: catspell://confirm-email-change
   report:
     operator-email: ops@catspell.example
+  moderation:
+    appeal-email: appeals@catspell.example
   invite:
     enabled: ${INVITE_ENABLED:false}
   waitlist:
