@@ -16,6 +16,14 @@ interface CatPhotoRepository : JpaRepository<CatPhoto, UUID> {
     fun findByCatProfileIdOrderByDisplayOrderAsc(catProfileId: UUID): List<CatPhoto>
     fun countByCatProfileIdAndStatus(catProfileId: UUID, status: String): Int
     fun findByIdAndCatProfileId(id: UUID, catProfileId: UUID): CatPhoto?
+
+    /**
+     * Owner-side load under the same row lock as [findByIdForUpdate], so an owner delete serializes against an in-flight
+     * moderator removal and never destroys the evidence of a photo removed in between (D-13).
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM CatPhoto p WHERE p.id = :id AND p.catProfile.id = :catProfileId")
+    fun findByIdAndCatProfileIdForUpdate(@Param("id") id: UUID, @Param("catProfileId") catProfileId: UUID): CatPhoto?
     fun findByCatProfileId(catProfileId: UUID): List<CatPhoto>
     fun existsByCatProfileIdAndQuarantineState(catProfileId: UUID, quarantineState: String): Boolean
     fun findByStatusAndCreatedAtBefore(status: String, cutoff: Instant): List<CatPhoto>

@@ -15,6 +15,14 @@ interface UserPhotoRepository : JpaRepository<UserPhoto, UUID> {
     fun findByUserIdOrderByDisplayOrderAsc(userId: UUID): List<UserPhoto>
     fun countByUserIdAndStatus(userId: UUID, status: String): Int
     fun findByIdAndUserId(id: UUID, userId: UUID): UserPhoto?
+
+    /**
+     * Owner-side load under the same row lock as [findByIdForUpdate], so an owner delete serializes against an in-flight
+     * moderator removal and never destroys the evidence of a photo removed in between (D-13).
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM UserPhoto p WHERE p.id = :id AND p.user.id = :userId")
+    fun findByIdAndUserIdForUpdate(@Param("id") id: UUID, @Param("userId") userId: UUID): UserPhoto?
     fun findByStatusAndCreatedAtBefore(status: String, cutoff: Instant): List<UserPhoto>
     fun findByUserIdAndStatusAndCreatedAtBefore(userId: UUID, status: String, cutoff: Instant): List<UserPhoto>
 

@@ -126,7 +126,8 @@ class PhotoService(
 
     @Transactional
     fun deletePhoto(userId: UUID, photoId: UUID) {
-        val photo = userPhotoRepository.findByIdAndUserId(photoId, userId)
+        // Row lock: a moderator removal in flight commits first, so the REMOVED check below cannot miss it.
+        val photo = userPhotoRepository.findByIdAndUserIdForUpdate(photoId, userId)
             ?: throw ResourceNotFoundException("Photo not found")
 
         // A photo removed by moderation is evidence: to its owner it is indistinguishable from an absent one, and no

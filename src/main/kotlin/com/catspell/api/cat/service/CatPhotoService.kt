@@ -131,7 +131,8 @@ class CatPhotoService(
     fun deletePhoto(userId: UUID, catId: UUID, photoId: UUID) {
         verifyCatOwnership(userId, catId)
 
-        val photo = catPhotoRepository.findByIdAndCatProfileId(photoId, catId)
+        // Row lock: a moderator removal in flight commits first, so the REMOVED check below cannot miss it.
+        val photo = catPhotoRepository.findByIdAndCatProfileIdForUpdate(photoId, catId)
             ?: throw ResourceNotFoundException("Cat photo not found")
 
         // A photo removed by moderation is evidence: to its owner it is indistinguishable from an absent one, and no
