@@ -3,6 +3,8 @@ package com.catspell.api.moderation.controller
 import com.catspell.api.admin.action.AdminModerationActions
 import com.catspell.api.admin.audit.AdminRequestMetaResolver
 import com.catspell.api.admin.security.AdminPrincipal
+import com.catspell.api.moderation.model.SuspendUserRequest
+import com.catspell.api.moderation.model.SuspendUserResponse
 import com.catspell.api.moderation.model.WarnUserRequest
 import com.catspell.api.moderation.model.WarnUserResponse
 import jakarta.servlet.http.HttpServletRequest
@@ -44,5 +46,23 @@ class AdminModerationController(
             meta = metaResolver.from(request)
         )
         return ResponseEntity.ok(WarnUserResponse(result.warningId))
+    }
+
+    @PostMapping("/users/{id}/suspend")
+    fun suspend(
+        @PathVariable id: UUID,
+        @Valid @RequestBody body: SuspendUserRequest,
+        @AuthenticationPrincipal principal: AdminPrincipal,
+        request: HttpServletRequest
+    ): ResponseEntity<SuspendUserResponse> {
+        val result = adminModerationActions.suspend(
+            principal = principal,
+            userId = id,
+            reasonCode = body.reasonCode!!,
+            reason = body.reason!!.trim(),
+            durationDays = body.durationDays!!,
+            meta = metaResolver.from(request)
+        )
+        return ResponseEntity.ok(SuspendUserResponse(result.sanctionId, result.endsAt))
     }
 }
