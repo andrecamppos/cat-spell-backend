@@ -2025,6 +2025,43 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
 
+  /api/admin/users/{id}/warn:
+    post:
+      operationId: warnUser
+      tags: [Admin]
+      summary: Warn a user
+      description: |
+        Appends one warning to the user's append-only warning history. A warning
+        changes no access: the user stays signed in, no sanction is written and
+        repeated warnings never escalate. It is allowed on a user who is already
+        suspended or banned, and repeating the call appends another row. The
+        reason is mandatory free text. Audited as `USER_WARNED`.
+      security:
+        - adminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/moderatedUserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WarnUserRequest'
+      responses:
+        '200':
+          description: Warning recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WarnUserResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '404':
+          $ref: '#/components/responses/AdminNotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
   /api/admin/audit:
     get:
       operationId: listAuditLog
@@ -2069,6 +2106,7 @@ paths:
               - ADMIN_UNLOCKED
               - INVITE_ISSUED
               - WAITLIST_CONVERTED
+              - USER_WARNED
         - name: targetType
           in: query
           description: Exact match on the affected object type
@@ -2151,6 +2189,15 @@ components:
       in: path
       required: true
       description: Admin account ID
+      schema:
+        type: string
+        format: uuid
+
+    moderatedUserId:
+      name: id
+      in: path
+      required: true
+      description: ID of the user the moderation action applies to
       schema:
         type: string
         format: uuid
@@ -3433,6 +3480,31 @@ components:
           type: string
           minLength: 1
           maxLength: 1000
+
+    SanctionReasonCode:
+      type: string
+      description: Coarse moderation category recorded with a warning or sanction
+      enum: [HARASSMENT, SPAM, FAKE_PROFILE, INAPPROPRIATE_CONTENT, TERMS_VIOLATION, OTHER]
+
+    WarnUserRequest:
+      type: object
+      required: [reasonCode, reason]
+      properties:
+        reasonCode:
+          $ref: '#/components/schemas/SanctionReasonCode'
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Mandatory free-text reason, kept in the warning and the audit row
+
+    WarnUserResponse:
+      type: object
+      required: [warningId]
+      properties:
+        warningId:
+          type: string
+          format: uuid
 
     AuditEntryResponse:
       type: object

@@ -329,6 +329,7 @@ Every admin action that matters writes one row to `admin_audit_log` in the same 
 | `ADMIN_UNLOCKED` | An admin cleared another admin's lockout |
 | `INVITE_ISSUED` | An operator issued an invite code (`target_type` `INVITE`) |
 | `WAITLIST_CONVERTED` | An operator converted a waitlist entry into an emailed invite (`target_type` `WAITLIST_ENTRY`) |
+| `USER_WARNED` | An admin warned a user (`target_type` `USER`); `details` names the warning id and reason code. A warning changes no access |
 
 A rejected business action (a `409`, a validation `400`) rolls back and writes no row. A sign-in step that cannot name an account (an unparseable or expired challenge) writes no row either.
 

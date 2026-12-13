@@ -126,6 +126,17 @@ class AdminAuditIntegrationTest : BaseIntegrationTest() {
         return id
     }
 
+    /** Seeds one users row supplying every NOT NULL column (the create-drop test schema has no DB defaults). */
+    private fun seedUser(email: String): UUID {
+        val id = UUID.randomUUID()
+        val now = Timestamp.from(Instant.now().truncatedTo(ChronoUnit.SECONDS))
+        jdbcTemplate.update(
+            "INSERT INTO users (id, email, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            id, email, "hash", now, now
+        )
+        return id
+    }
+
     // ---- the coverage table ----
 
     /** A prepared call: where to send it, its body without a reason, the target it should name and a state probe. */
@@ -193,6 +204,12 @@ class AdminAuditIntegrationTest : BaseIntegrationTest() {
         Entry("POST", "/api/admin/admins/{id}/unlock", AdminAuditAction.ADMIN_UNLOCKED, "ADMIN", 200) {
             val id = newTarget("unlock")
             Prepared("/api/admin/admins/$id/unlock", emptyMap(), id.toString(), adminState(id))
+        },
+        Entry("POST", "/api/admin/users/{id}/warn", AdminAuditAction.USER_WARNED, "USER", 200) {
+            val id = seedUser("warn-target-${++sequence}@example.com")
+            Prepared("/api/admin/users/$id/warn", mapOf("reasonCode" to "SPAM"), id.toString()) {
+                "user_warnings=${count("user_warnings")}"
+            }
         }
     )
 
