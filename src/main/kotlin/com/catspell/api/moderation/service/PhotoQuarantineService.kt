@@ -80,8 +80,9 @@ class PhotoQuarantineService(
 
     /**
      * Quarantines the photo of [kind] with id [photoId]. Returns true when this call finished the row (marked it DONE),
-     * false when there was nothing to do: unknown row, row not PENDING (already finished or not removed), or another
-     * caller finished it first. A storage failure propagates with nothing deleted yet.
+     * false when there was nothing to do: unknown row, row not PENDING (already finished or not removed), another caller
+     * finished it first, or none of its objects exists in either bucket (the row stays PENDING). A storage failure
+     * propagates with nothing deleted yet.
      */
     fun quarantine(kind: PhotoKind, photoId: UUID): Boolean {
         val keys = pendingKeys(kind, photoId) ?: return false
@@ -96,6 +97,13 @@ class PhotoQuarantineService(
                 log.warn("Photo object missing from storage, skipped: kind={} photoId={}", kind, photoId)
                 false
             }
+        }
+        // No key could be confirmed in either bucket (wrong source bucket after a config change, storage answering
+        // not-found for everything): marking DONE would finalize a row whose evidence was never preserved. Leave it PENDING
+        // so it stays visible and the sweeper retries once storage is right.
+        if (keys.isNotEmpty() && present.isEmpty()) {
+            log.warn("No photo object found in storage, left pending: kind={} photoId={}", kind, photoId)
+            return false
         }
         // Phase 2: only now remove the public copies; deleting a missing key is not an error.
         present.forEach { key ->

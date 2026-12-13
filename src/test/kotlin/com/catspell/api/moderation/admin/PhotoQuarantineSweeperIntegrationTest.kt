@@ -102,6 +102,10 @@ class PhotoQuarantineSweeperIntegrationTest : BaseIntegrationTest() {
     private fun pendingUser(removedAt: java.time.Instant = longAgo, withMedium: Boolean = true, order: Int = 0) =
         fixtures.seedUserPhoto(owner.id, "REMOVED", order, removedAt, "PENDING", withMedium)
 
+    /** A PENDING row whose objects are present in the public bucket, so the sweeper can quarantine it. */
+    private fun pendingUserWithObjects(order: Int = 0, removedAt: java.time.Instant = longAgo) =
+        pendingUser(removedAt = removedAt, order = order).also { putPublic(it) }
+
     private fun state(table: String, id: UUID): String? =
         jdbcTemplate.queryForObject("SELECT quarantine_state FROM $table WHERE id = ?", String::class.java, id)
 
@@ -215,16 +219,30 @@ class PhotoQuarantineSweeperIntegrationTest : BaseIntegrationTest() {
     // ---- missing objects ----
 
     @Test
-    fun `a photo whose keys exist nowhere finishes DONE so it is not retried forever`() {
+    fun `a photo whose keys exist nowhere stays PENDING so the missing evidence stays visible`() {
         val photo = pendingUser()
 
-        assertEquals(1, sweeper.sweepOnce())
+        assertEquals(0, sweeper.sweepOnce())
+        assertFalse(quarantineService.quarantine(PhotoKind.USER, photo.id))
 
-        assertEquals("DONE", state("user_photos", photo.id))
+        assertEquals("PENDING", state("user_photos", photo.id))
         keys(photo).forEach {
             assertFalse(storage.objectExists(quarantineBucket, it))
             assertFalse(storage.objectExists(publicBucket, it))
         }
+    }
+
+    @Test
+    fun `rows that never finish do not starve newer rows behind them`() {
+        // 51 rows with no object anywhere stay PENDING forever and sort first (oldest removal), one more than a batch.
+        repeat(51) { pendingUser(removedAt = longAgo.minusSeconds(1000), order = it) }
+        val healthy = pendingUserWithObjects(order = 60, removedAt = longAgo)
+
+        assertEquals(1, sweeper.sweepOnce())
+
+        assertEquals("DONE", state("user_photos", healthy.id))
+        assertQuarantined(healthy)
+        assertEquals(51, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM user_photos WHERE quarantine_state = 'PENDING'", Int::class.java))
     }
 
     @Test
@@ -260,8 +278,8 @@ class PhotoQuarantineSweeperIntegrationTest : BaseIntegrationTest() {
 
     @Test
     fun `adjacency - a removal exactly at the cutoff is picked and one millisecond newer is not`() {
-        val atCutoff = pendingUser(removedAt = ADMIN_TEST_ANCHOR.minusSeconds(120))
-        val justAfter = pendingUser(removedAt = ADMIN_TEST_ANCHOR.minusSeconds(120).plusMillis(1), order = 1)
+        val atCutoff = pendingUserWithObjects(removedAt = ADMIN_TEST_ANCHOR.minusSeconds(120))
+        val justAfter = pendingUserWithObjects(removedAt = ADMIN_TEST_ANCHOR.minusSeconds(120).plusMillis(1), order = 1)
 
         assertEquals(1, sweeper.sweepOnce())
 
@@ -284,7 +302,7 @@ class PhotoQuarantineSweeperIntegrationTest : BaseIntegrationTest() {
 
     @Test
     fun `rows sharing one removal instant are taken in id order and 50 per photo type per run`() {
-        repeat(55) { pendingUser(order = it) }
+        repeat(55) { pendingUserWithObjects(order = it) }
         val firstFiftyByDbOrder = jdbcTemplate.queryForList("SELECT id FROM user_photos ORDER BY id LIMIT 50", UUID::class.java)
 
         assertEquals(50, sweeper.sweepOnce())
@@ -300,8 +318,8 @@ class PhotoQuarantineSweeperIntegrationTest : BaseIntegrationTest() {
     @Test
     fun `user and cat rows are both processed in one pass, each type with its own batch`() {
         val catId = UUID.fromString(users.createCat(owner.token, "Sweepy"))
-        repeat(52) { pendingUser(order = it) }
-        repeat(3) { fixtures.seedCatPhoto(catId, "REMOVED", it, longAgo, "PENDING") }
+        repeat(52) { pendingUserWithObjects(order = it) }
+        repeat(3) { putPublic(fixtures.seedCatPhoto(catId, "REMOVED", it, longAgo, "PENDING")) }
 
         assertEquals(53, sweeper.sweepOnce())
         assertEquals(3, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM cat_photos WHERE quarantine_state = 'DONE'", Int::class.java))
