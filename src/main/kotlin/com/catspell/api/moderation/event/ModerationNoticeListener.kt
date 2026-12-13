@@ -5,6 +5,8 @@ import com.catspell.api.email.service.EmailSender
 import com.catspell.api.email.service.ModerationNoticeEmailRenderer
 import com.catspell.api.email.service.sendLogged
 import com.catspell.api.moderation.service.ModerationAppealContact
+import com.catspell.api.push.service.PushNotificationService
+import com.catspell.api.push.service.PushPayload
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Async
 import org.springframework.stereotype.Component
@@ -25,7 +27,8 @@ class ModerationNoticeListener(
     private val userRepository: UserRepository,
     private val emailSender: EmailSender,
     private val emailRenderer: ModerationNoticeEmailRenderer,
-    private val appealContact: ModerationAppealContact
+    private val appealContact: ModerationAppealContact,
+    private val pushNotificationService: PushNotificationService
 ) {
 
     private val log = LoggerFactory.getLogger(ModerationNoticeListener::class.java)
@@ -44,7 +47,33 @@ class ModerationNoticeListener(
                 "moderation-notice"
             )
         } catch (e: Exception) {
-            log.warn("Moderation notice failed: kind={}", event.kind)
+            log.warn("Moderation notice email failed: kind={}", event.kind)
         }
+        // Own try/catch: a failing email must not skip the push, and a failing push must not undo the email (D-11).
+        try {
+            pushNotificationService.notifyModerationNotice(event.userId, buildPushPayload(event))
+        } catch (e: Exception) {
+            log.warn("Moderation notice push failed: kind={}", event.kind)
+        }
+    }
+
+    /**
+     * The lock-screen push (A5): title is the fixed subject wording, body states the action, the reason LABEL and the appeal
+     * address. It never includes the admin's free text. No channel and no collapse key: FcmPushProvider only maps channels
+     * for the `message` and `match` types.
+     */
+    internal fun buildPushPayload(event: ModerationNoticeEvent): PushPayload {
+        val action = when (event.kind) {
+            NoticeKind.WARNING -> "You received a warning."
+            NoticeKind.SUSPENSION -> "Your account was suspended" + (event.endsAt?.let { " until $it" } ?: "") + "."
+            NoticeKind.BAN -> "Your account was banned."
+            NoticeKind.PHOTO_REMOVED -> "A photo was removed from your profile."
+        }
+        return PushPayload(
+            title = ModerationNoticeEmailRenderer.subjectFor(event.kind),
+            body = "$action Reason: ${event.reasonLabel}. Details and how to contest were emailed to you; " +
+                "questions: ${appealContact.email}.",
+            data = mapOf("type" to "moderation_notice", "kind" to event.kind.name)
+        )
     }
 }
