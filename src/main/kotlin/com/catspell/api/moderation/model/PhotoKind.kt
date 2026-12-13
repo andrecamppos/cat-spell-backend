@@ -5,7 +5,8 @@ package com.catspell.api.moderation.model
  * segment of `POST /api/admin/photos/{type}/{photoId}/remove`; [auditTargetType] is the audit row's target type.
  */
 enum class PhotoKind(val pathSegment: String, val auditTargetType: String) {
-    USER("user", "USER_PHOTO");
+    USER("user", "USER_PHOTO"),
+    CAT("cat", "CAT_PHOTO");
 
     companion object {
         /** The kind for [segment], or null when it is not exactly one of the known lowercase segments. */

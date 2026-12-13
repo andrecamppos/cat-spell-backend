@@ -1,8 +1,10 @@
 package com.catspell.api.cat.model
 
 import com.catspell.api.profile.model.PhotoRenditionTarget
+import jakarta.persistence.LockModeType
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
@@ -17,6 +19,11 @@ interface CatPhotoRepository : JpaRepository<CatPhoto, UUID> {
     fun findByCatProfileId(catProfileId: UUID): List<CatPhoto>
     fun findByStatusAndCreatedAtBefore(status: String, cutoff: Instant): List<CatPhoto>
     fun findByCatProfileIdAndStatusAndCreatedAtBefore(catProfileId: UUID, status: String, cutoff: Instant): List<CatPhoto>
+
+    /** Loads the photo under a row lock so concurrent moderator removals of one photo serialize (ADM-04). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM CatPhoto p WHERE p.id = :id")
+    fun findByIdForUpdate(@Param("id") id: UUID): CatPhoto?
 
     @Query(
         "SELECT p.id AS id, p.catProfile.id AS ownerId, p.s3Key AS s3Key FROM CatPhoto p " +

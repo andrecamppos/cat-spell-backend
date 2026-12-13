@@ -1,5 +1,6 @@
 package com.catspell.api.moderation.service
 
+import com.catspell.api.cat.model.CatPhotoRepository
 import com.catspell.api.common.exception.AdminConflictException
 import com.catspell.api.common.exception.ResourceNotFoundException
 import com.catspell.api.moderation.model.PhotoKind
@@ -28,6 +29,7 @@ data class PhotoRemovalOutcome(val photoId: UUID, val ownerUserId: UUID, val app
 @Service
 class PhotoRemovalService(
     private val userPhotoRepository: UserPhotoRepository,
+    private val catPhotoRepository: CatPhotoRepository,
     private val clock: Clock
 ) {
 
@@ -40,7 +42,8 @@ class PhotoRemovalService(
     )
 
     /**
-     * Removes the photo [photoId] of type [kind]. Unknown id: [ResourceNotFoundException]. Already REMOVED: no change and
+     * Removes the photo [photoId] of type [kind]. A cat photo's owner is the owner of the cat; an id that belongs to the other
+     * photo type is simply absent from the chosen table and is a not-found. Unknown id: [ResourceNotFoundException]. Already REMOVED: no change and
      * `applied = false` (A2). Any other non-ACTIVE status (a PENDING upload): [AdminConflictException] `PHOTO_NOT_ACTIVE` (A4).
      */
     @Transactional
@@ -57,6 +60,18 @@ class PhotoRemovalService(
                     photo.removalReason = removal.reason
                     photo.quarantineState = QuarantineState.PENDING
                     userPhotoRepository.save(photo)
+                }
+            }
+            PhotoKind.CAT -> {
+                val photo = catPhotoRepository.findByIdForUpdate(photoId) ?: throw ResourceNotFoundException("Photo not found")
+                transition(photoId, requireNotNull(photo.catProfile.user.id), photo.status) {
+                    photo.status = PhotoStatus.REMOVED
+                    photo.removedAt = removal.at
+                    photo.removedByAdminId = removal.adminId
+                    photo.removalReasonCode = removal.reasonCode
+                    photo.removalReason = removal.reason
+                    photo.quarantineState = QuarantineState.PENDING
+                    catPhotoRepository.save(photo)
                 }
             }
         }

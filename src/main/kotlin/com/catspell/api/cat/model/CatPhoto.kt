@@ -1,5 +1,6 @@
 package com.catspell.api.cat.model
 
+import com.catspell.api.moderation.model.SanctionReasonCode
 import jakarta.persistence.*
 import java.time.Instant
 import java.util.UUID
@@ -37,7 +38,23 @@ class CatPhoto(
     var status: String = "PENDING",
 
     @Column(name = "created_at", nullable = false, updatable = false)
-    var createdAt: Instant = Instant.now()
+    var createdAt: Instant = Instant.now(),
+
+    @Column(name = "removed_at")
+    var removedAt: Instant? = null,
+
+    @Column(name = "removed_by_admin_id")
+    var removedByAdminId: UUID? = null,
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "removal_reason_code", length = 32)
+    var removalReasonCode: SanctionReasonCode? = null,
+
+    @Column(name = "removal_reason", length = 1000)
+    var removalReason: String? = null,
+
+    @Column(name = "quarantine_state", length = 10)
+    var quarantineState: String? = null
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
