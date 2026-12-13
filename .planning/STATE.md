@@ -3,18 +3,18 @@ gsd_state_version: "1.0"
 milestone: v2.3
 milestone_name: Admin Moderation
 current_phase: 21
-current_phase_name: admin-actions-user-notices
-status: "Phase 20 shipped — PR #23"
-stopped_at: Phase 21 context gathered
-last_updated: "2026-12-13T14:13:29.639Z"
+current_phase_name: Admin Actions & User Notices
+status: executing
+stopped_at: Completed 21-01-PLAN.md
+last_updated: "2026-12-13T15:44:02.410Z"
 last_activity: 2026-12-13
-last_activity_desc: Phase 21 planning complete
-state_head: cfe2762f9ebcd9a50446c2631857eaad379f093a
+last_activity_desc: Phase 21 execution started
+state_head: dac44df4c5a097377fd5ae382b0a88054531391e
 progress:
   total_phases: 5
   completed_phases: 2
   total_plans: 35
-  completed_plans: 29
+  completed_plans: 30
   percent: 40
 ---
 
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 
 **Core value:** Cat-preferred discovery — cat cards for cat owners, human cards for cat lovers without cats.
-**Current focus:** Phase 20 — Sanction Enforcement
+**Current focus:** Phase 21 — Admin Actions & User Notices
 
 ## Current Position
 
-Phase: 21 (admin-actions-user-notices) — READY TO EXECUTE
-Plan: Not started
-Status: Phase 20 shipped — PR #23
-Last activity: 2026-12-13 — Phase 21 planning complete
+Phase: 21 (Admin Actions & User Notices) — EXECUTING
+Plan: 2 of 6
+Status: Ready to execute
+Last activity: 2026-12-13 — Phase 21 execution started
 
 Progress: [████░░░░░░] 40%
 
@@ -80,6 +80,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 20 P11 | 9 min | 3 tasks | 8 files |
 | Phase 20 P12 | 25 min | 2 tasks | 5 files |
 | Phase 20 P13 | 5 min | 2 tasks | 4 files |
+| Phase 21 P01 | 28 min | 3 tasks | 14 files |
 
 ## Accumulated Context
 
@@ -134,6 +135,8 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 20]: 20-11: banned_emails rows owned per sanction (key = email_hash + source_sanction_id, isDenied by hash existence); V28 also ships uq_user_sanctions_open_ban
 - [Phase 20]: 20-12: ban() serialized per user by users-row FOR NO KEY UPDATE lock plus V28 index backstop (not catch-the-violation); suspend and lift unlocked
 - [Phase 20]: 20-13: register docs and 403 untouched (D-06, WR-04 accepted); API.md gets one email-change bullet instead of new route sections
+- [Phase 21]: V29 carries the whole Phase 21 schema (warnings plus photo removal columns and partial PENDING indexes) so the phase needs one migration
+- [Phase 21]: Warnings are append-only history and never change access or escalate (D-06, D-07)
 
 ### Pending Todos
 
@@ -165,9 +168,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-13T12:06:22.819Z
-Stopped at: Phase 21 context gathered
-Resume file: .planning/phases/21-admin-actions-user-notices/21-CONTEXT.md
+Last session: 2026-12-13T15:44:01.992Z
+Stopped at: Completed 21-01-PLAN.md
+Resume file: None
 
 ---
 *Last updated: 2026-12-10 after v2.3 roadmap creation*

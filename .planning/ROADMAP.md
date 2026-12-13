@@ -185,6 +185,12 @@ Plans:
   5. Notices send asynchronously after commit: a failing email or push never rolls back the sanction or the removal.
 
 **Plans**: TBD
+- [x] 21-01-PLAN.md
+- [ ] 21-02-PLAN.md
+- [ ] 21-03-PLAN.md
+- [ ] 21-04-PLAN.md
+- [ ] 21-05-PLAN.md
+- [ ] 21-06-PLAN.md
 
 ### Phase 22: Reports Triage
 
@@ -239,7 +245,7 @@ Phases execute in numeric order: 19 → 20 → 21 → 22 → 23
 | 18. Address tech debt: post-block redelivery + waitlist review warnings | v2.2 | 12/12 | ✅ Complete | 2026-10-05 |
 | 19. Admin Identity & Audit | v2.3 | 16/16 | Complete    | 2026-12-11 |
 | 20. Sanction Enforcement | v2.3 | 13/13 | Complete    | 2026-12-12 |
-| 21. Admin Actions & User Notices | v2.3 | 0/TBD | Not started | - |
+| 21. Admin Actions & User Notices | v2.3 | 1/6 | In Progress | - |
 | 22. Reports Triage | v2.3 | 0/TBD | Not started | - |
 | 23. Photo Review Queue | v2.3 | 0/TBD | Not started | - |
 

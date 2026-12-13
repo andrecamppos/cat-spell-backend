@@ -23,7 +23,7 @@
 - [x] **SANC-04**: A sanctioned user disappears from discovery, profile detail, swipes, chat, match lists and reconnect redelivery, with pretend-not-exist 404s through one `InteractionPolicy`. Match and message pushes to them are skipped.
 - [x] **SANC-05**: Banning a user ends their active matches. Suspension keeps matches dormant and restores them when it ends.
 - [x] **SANC-06**: A banned email cannot re-register.
-- [ ] **SANC-07**: Admin can warn a user (notice plus audit entry, no access change).
+- [x] **SANC-07**: Admin can warn a user (notice plus audit entry, no access change).
 
 ### Reports Triage (RPT)
 
@@ -81,7 +81,7 @@
 | SANC-05 | Phase 20 | Complete |
 | SANC-06 | Phase 20 | Complete |
 | SANC-01 | Phase 21 | Pending |
-| SANC-07 | Phase 21 | Pending |
+| SANC-07 | Phase 21 | Complete |
 | ADM-04 | Phase 21 | Pending |
 | PHOTO-04 | Phase 21 | Pending |
 | ADM-06 | Phase 21 | Pending |
