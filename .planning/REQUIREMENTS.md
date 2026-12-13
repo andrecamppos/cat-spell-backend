@@ -17,7 +17,7 @@
 
 ### Sanctions (SANC)
 
-- [ ] **SANC-01**: Admin can suspend a user for a finite period, ban a user permanently, and lift either. Sanctions are stored append-only in `user_sanctions` and never hard-deleted.
+- [x] **SANC-01**: Admin can suspend a user for a finite period, ban a user permanently, and lift either. Sanctions are stored append-only in `user_sanctions` and never hard-deleted.
 - [x] **SANC-02**: A sanctioned user cannot log in or refresh; they get `403 ACCOUNT_SUSPENDED` or `ACCOUNT_BANNED` with end date and reason code. All their refresh tokens are revoked at sanction time.
 - [x] **SANC-03**: A sanctioned user's existing access token and live STOMP session stop working promptly, via a cached per-request gate and SEND/SUBSCRIBE gating.
 - [x] **SANC-04**: A sanctioned user disappears from discovery, profile detail, swipes, chat, match lists and reconnect redelivery, with pretend-not-exist 404s through one `InteractionPolicy`. Match and message pushes to them are skipped.
@@ -80,7 +80,7 @@
 | SANC-04 | Phase 20 | Complete |
 | SANC-05 | Phase 20 | Complete |
 | SANC-06 | Phase 20 | Complete |
-| SANC-01 | Phase 21 | Pending |
+| SANC-01 | Phase 21 | Complete |
 | SANC-07 | Phase 21 | Complete |
 | ADM-04 | Phase 21 | Pending |
 | PHOTO-04 | Phase 21 | Pending |
