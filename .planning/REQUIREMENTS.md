@@ -36,8 +36,8 @@
 
 - [ ] **ADM-02**: Admin can list the photo review queue across user and cat photos. Photos stay visible immediately, reported photos come first, and queue depth is exposed as a metric.
 - [ ] **PHOTO-02**: Admin can approve a photo. Legacy photos are seeded as approved so deploy does not flood the queue.
-- [ ] **ADM-04**: Admin can remove a photo. It is hidden everywhere, including all renditions. The three S3 objects are copied to a private quarantine and the public keys deleted after commit, with retries.
-- [ ] **PHOTO-04**: A removed photo does not count toward the upload cap.
+- [x] **ADM-04**: Admin can remove a photo. It is hidden everywhere, including all renditions. The three S3 objects are copied to a private quarantine and the public keys deleted after commit, with retries.
+- [x] **PHOTO-04**: A removed photo does not count toward the upload cap.
 
 ### Notices (NOTE)
 
@@ -82,8 +82,8 @@
 | SANC-06 | Phase 20 | Complete |
 | SANC-01 | Phase 21 | Complete |
 | SANC-07 | Phase 21 | Complete |
-| ADM-04 | Phase 21 | Pending |
-| PHOTO-04 | Phase 21 | Pending |
+| ADM-04 | Phase 21 | Complete |
+| PHOTO-04 | Phase 21 | Complete |
 | ADM-06 | Phase 21 | Complete |
 | NOTE-02 | Phase 21 | Complete |
 | ADM-03 | Phase 22 | Pending |
