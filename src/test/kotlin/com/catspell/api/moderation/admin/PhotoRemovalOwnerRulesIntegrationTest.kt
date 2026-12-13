@@ -214,6 +214,132 @@ class PhotoRemovalOwnerRulesIntegrationTest : BaseIntegrationTest() {
         uploadUrl("/api/profile/photos/upload-url", owner.token).andExpect(status().isOk)
     }
 
+    // ---- cat photos ----
+
+    private data class CatOwner(val token: String, val userId: UUID, val catId: UUID)
+
+    private fun catOwner(email: String, catCount: Int = 1): List<CatOwner> {
+        val user = users.registerVerifiedUser(email)
+        users.createProfile(user.token, "Owner", "FEMALE")
+        return (1..catCount).map { CatOwner(user.token, user.id, UUID.fromString(users.createCat(user.token, "Cat$it"))) }
+    }
+
+    private fun catPhotos(catId: UUID, status: String, count: Int, firstOrder: Int = 0) =
+        (0 until count).map { fixtures.seedCatPhoto(catId, status = status, displayOrder = firstOrder + it) }
+
+    private fun removedCatPhotos(catId: UUID, count: Int) =
+        (0 until count).map {
+            fixtures.seedCatPhoto(
+                catId, status = "REMOVED", displayOrder = it,
+                removedAt = Instant.parse("2026-12-01T10:00:00Z"), quarantineState = "DONE"
+            )
+        }
+
+    @Test
+    fun `the owner cannot delete or confirm a removed cat photo and the list hides it`() {
+        val (owner) = catOwner("rules-cat-tracer@example.com")
+        val first = fixtures.seedCatPhoto(owner.catId, displayOrder = 0)
+        val second = fixtures.seedCatPhoto(owner.catId, displayOrder = 1)
+        val base = "/api/cats/${owner.catId}/photos"
+
+        adminRemove("cat", first.id)
+        val removedRow = stable("cat_photos", first.id)
+        assertEquals("REMOVED", removedRow["status"])
+        assertEquals(listOf(second.id to 1), listed(base, owner.token), "only the survivor is listed, at its stored position")
+
+        mockMvc.perform(delete("$base/${first.id}").header("Authorization", bearer(owner.token))).andExpect(status().isNotFound)
+        assertEquals(removedRow, stable("cat_photos", first.id), "the removed row, its keys and removal data are untouched")
+
+        val confirm = mockMvc.perform(post("$base/${first.id}/confirm").header("Authorization", bearer(owner.token)))
+            .andReturn().response.status
+        assertTrue(confirm in 400..499, "confirm of a removed cat photo is refused, was $confirm")
+        assertEquals(removedRow, stable("cat_photos", first.id), "confirm changed nothing")
+    }
+
+    @Test
+    fun `an owner delete of an active cat photo renumbers the visible photos and leaves a removed sibling in place`() {
+        val (owner) = catOwner("rules-cat-renumber@example.com")
+        val a = fixtures.seedCatPhoto(owner.catId, displayOrder = 0)
+        val b = fixtures.seedCatPhoto(owner.catId, displayOrder = 1)
+        val c = fixtures.seedCatPhoto(owner.catId, displayOrder = 2)
+        adminRemove("cat", b.id)
+        val removedRow = stable("cat_photos", b.id)
+
+        mockMvc.perform(delete("/api/cats/${owner.catId}/photos/${a.id}").header("Authorization", bearer(owner.token)))
+            .andExpect(status().isNoContent)
+
+        assertEquals(removedRow, stable("cat_photos", b.id), "the removed row keeps its stored position and everything else")
+        assertEquals(listOf(c.id to 0), listed("/api/cats/${owner.catId}/photos", owner.token))
+    }
+
+    @Test
+    fun `cat reorder naming a removed photo is a 400 and the exact active ids are accepted`() {
+        val (owner) = catOwner("rules-cat-reorder@example.com")
+        val a = fixtures.seedCatPhoto(owner.catId, displayOrder = 0)
+        val b = fixtures.seedCatPhoto(owner.catId, displayOrder = 1)
+        val c = fixtures.seedCatPhoto(owner.catId, displayOrder = 2)
+        adminRemove("cat", b.id)
+        val removedRow = stable("cat_photos", b.id)
+        val path = "/api/cats/${owner.catId}/photos/reorder"
+
+        reorder(path, owner.token, listOf(c.id, b.id, a.id)).andExpect(status().isBadRequest)
+        assertEquals(0, displayOrder("cat_photos", a.id), "a rejected reorder moves nothing")
+
+        reorder(path, owner.token, listOf(c.id, a.id)).andExpect(status().isOk)
+        assertEquals(0, displayOrder("cat_photos", c.id))
+        assertEquals(1, displayOrder("cat_photos", a.id))
+        assertEquals(removedRow, stable("cat_photos", b.id), "the removed row's stored position is untouched")
+    }
+
+    @Test
+    fun `the cat photo cap counts active and pending photos only and a removal frees exactly one slot`() {
+        val (owner) = catOwner("rules-cat-cap@example.com")
+        val seeded = catPhotos(owner.catId, "ACTIVE", 10)
+        val path = "/api/cats/${owner.catId}/photos/upload-url"
+
+        uploadUrl(path, owner.token).andExpect(status().isBadRequest)
+
+        adminRemove("cat", seeded.first().id)
+        uploadUrl(path, owner.token).andExpect(status().isOk)
+        uploadUrl(path, owner.token).andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun `nine active plus one pending cat photo is at the cap and removed cat photos never count`() {
+        val (capped) = catOwner("rules-cat-cap-pending@example.com")
+        val active = catPhotos(capped.catId, "ACTIVE", 9)
+        fixtures.seedCatPhoto(capped.catId, status = "PENDING", displayOrder = 9)
+        val cappedPath = "/api/cats/${capped.catId}/photos/upload-url"
+
+        uploadUrl(cappedPath, capped.token).andExpect(status().isBadRequest)
+        adminRemove("cat", active.first().id)
+        uploadUrl(cappedPath, capped.token).andExpect(status().isOk)
+
+        val (empty) = catOwner("rules-cat-cap-removed@example.com")
+        removedCatPhotos(empty.catId, 10)
+        uploadUrl("/api/cats/${empty.catId}/photos/upload-url", empty.token).andExpect(status().isOk)
+    }
+
+    @Test
+    fun `another user cannot delete a removed cat photo and a photo of another cat is a 404 under the wrong cat`() {
+        val (catX, catY) = catOwner("rules-cat-owner@example.com", catCount = 2)
+        val other = users.registerVerifiedUser("rules-cat-other@example.com")
+        val photo = fixtures.seedCatPhoto(catX.catId)
+        adminRemove("cat", photo.id)
+        val removedRow = stable("cat_photos", photo.id)
+
+        mockMvc.perform(delete("/api/cats/${catX.catId}/photos/${photo.id}").header("Authorization", bearer(other.token)))
+            .andExpect(status().isNotFound)
+        mockMvc.perform(delete("/api/cats/${catY.catId}/photos/${photo.id}").header("Authorization", bearer(catY.token)))
+            .andExpect(status().isNotFound)
+        assertEquals(removedRow, stable("cat_photos", photo.id))
+
+        val live = fixtures.seedCatPhoto(catX.catId, displayOrder = 5)
+        mockMvc.perform(delete("/api/cats/${catY.catId}/photos/${live.id}").header("Authorization", bearer(catY.token)))
+            .andExpect(status().isNotFound)
+        assertEquals("ACTIVE", statusOf("cat_photos", live.id), "a photo of cat X is not reachable under cat Y")
+    }
+
     @Test
     fun `another user cannot delete a removed photo either`() {
         val owner = users.registerVerifiedUser("rules-owner@example.com")
