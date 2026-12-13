@@ -45,3 +45,26 @@ data class SuspendUserRequest(
 
 /** The suspension row that was appended and the instant it ends (injected clock plus the requested days). */
 data class SuspendUserResponse(val sanctionId: UUID, val endsAt: Instant)
+
+/** Ban a user (D-01, D-03). The reason is mandatory free text. */
+data class BanUserRequest(
+    @field:NotNull
+    val reasonCode: SanctionReasonCode? = null,
+
+    @field:NotBlank
+    @field:Size(max = 1000)
+    val reason: String? = null
+)
+
+/** The BAN row id; [applied] is false when the user was already banned and nothing was written (A2). */
+data class BanUserResponse(val sanctionId: UUID, val applied: Boolean)
+
+/** Lift every open sanction of a user. The reason is recorded in the audit row only (A6). */
+data class LiftSanctionRequest(
+    @field:NotBlank
+    @field:Size(max = 1000)
+    val reason: String? = null
+)
+
+/** How many open sanctions were lifted; 0 means there was nothing to lift. */
+data class LiftSanctionResponse(val liftedCount: Int)

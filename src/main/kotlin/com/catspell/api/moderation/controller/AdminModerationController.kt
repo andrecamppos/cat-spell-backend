@@ -3,6 +3,10 @@ package com.catspell.api.moderation.controller
 import com.catspell.api.admin.action.AdminModerationActions
 import com.catspell.api.admin.audit.AdminRequestMetaResolver
 import com.catspell.api.admin.security.AdminPrincipal
+import com.catspell.api.moderation.model.BanUserRequest
+import com.catspell.api.moderation.model.BanUserResponse
+import com.catspell.api.moderation.model.LiftSanctionRequest
+import com.catspell.api.moderation.model.LiftSanctionResponse
 import com.catspell.api.moderation.model.SuspendUserRequest
 import com.catspell.api.moderation.model.SuspendUserResponse
 import com.catspell.api.moderation.model.WarnUserRequest
@@ -64,5 +68,38 @@ class AdminModerationController(
             meta = metaResolver.from(request)
         )
         return ResponseEntity.ok(SuspendUserResponse(result.sanctionId, result.endsAt))
+    }
+
+    @PostMapping("/users/{id}/ban")
+    fun ban(
+        @PathVariable id: UUID,
+        @Valid @RequestBody body: BanUserRequest,
+        @AuthenticationPrincipal principal: AdminPrincipal,
+        request: HttpServletRequest
+    ): ResponseEntity<BanUserResponse> {
+        val result = adminModerationActions.ban(
+            principal = principal,
+            userId = id,
+            reasonCode = body.reasonCode!!,
+            reason = body.reason!!.trim(),
+            meta = metaResolver.from(request)
+        )
+        return ResponseEntity.ok(BanUserResponse(result.sanctionId, result.applied))
+    }
+
+    @PostMapping("/users/{id}/lift")
+    fun lift(
+        @PathVariable id: UUID,
+        @Valid @RequestBody body: LiftSanctionRequest,
+        @AuthenticationPrincipal principal: AdminPrincipal,
+        request: HttpServletRequest
+    ): ResponseEntity<LiftSanctionResponse> {
+        val result = adminModerationActions.lift(
+            principal = principal,
+            userId = id,
+            reason = body.reason!!.trim(),
+            meta = metaResolver.from(request)
+        )
+        return ResponseEntity.ok(LiftSanctionResponse(result.liftedCount))
     }
 }

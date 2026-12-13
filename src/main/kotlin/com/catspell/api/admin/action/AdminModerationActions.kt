@@ -30,6 +30,12 @@ data class WarnResult(val warningId: UUID)
 /** Result of a suspend action: the sanction id and the instant the suspension ends (injected clock plus the duration). */
 data class SuspendResult(val sanctionId: UUID, val endsAt: Instant)
 
+/** Result of a ban action: the BAN row id, and whether this call created it (false: the user was already banned, A2). */
+data class BanResult(val sanctionId: UUID, val applied: Boolean)
+
+/** Result of a lift action: how many open sanctions were lifted (0 is a silent no-op, D-04). */
+data class LiftResult(val liftedCount: Int)
+
 /**
  * Audited moderation mutations (SANC-07, D-01, D-03, D-05). Each method opens ONE transaction, runs the domain call inside
  * it (the services join the outer transaction) and then writes exactly one audit row through the MANDATORY-propagation
@@ -125,6 +131,66 @@ class AdminModerationActions(
             ModerationNoticeEvent(userId, NoticeKind.SUSPENSION, sanctionId, reasonCode.noticeLabel(), text, endsAt)
         )
         return SuspendResult(sanctionId, endsAt)
+    }
+
+    /**
+     * Bans [userId] (D-01) and writes one `USER_BANNED` audit row. Matches, the email denylist and refresh token revocation
+     * are [SanctionService.ban]'s side effects and are not repeated here. The row lock is taken before the open-BAN lookup
+     * so two concurrent requests serialize: the loser sees the winner's committed BAN and returns it with `applied=false`,
+     * writing no audit row and publishing no notice (D-04, A2).
+     */
+    @Transactional
+    fun ban(
+        principal: AdminPrincipal,
+        userId: UUID,
+        reasonCode: SanctionReasonCode,
+        reason: String,
+        meta: AdminRequestMeta
+    ): BanResult {
+        if (userRepository.lockById(userId).isEmpty()) throw ResourceNotFoundException("User not found")
+        userSanctionRepository.findOpenByUserIds(listOf(userId), clock.instant())
+            .firstOrNull { it.type == SanctionType.BAN }
+            ?.let { return BanResult(requireNotNull(it.id), applied = false) }
+        val text = reason.trim()
+        val sanction = sanctionService.ban(userId, principal.adminId, reasonCode, text)
+        val sanctionId = requireNotNull(sanction.id)
+        auditService.record(
+            action = AdminAuditAction.USER_BANNED,
+            outcome = AdminAuditOutcome.SUCCESS,
+            actorAdminId = principal.adminId,
+            meta = meta,
+            targetType = TARGET_USER,
+            targetId = userId.toString(),
+            reason = text,
+            details = "sanctionId=$sanctionId; reasonCode=${reasonCode.name}"
+        )
+        eventPublisher.publishEvent(
+            ModerationNoticeEvent(userId, NoticeKind.BAN, sanctionId, reasonCode.noticeLabel(), text, null)
+        )
+        return BanResult(sanctionId, applied = true)
+    }
+
+    /**
+     * Lifts every open sanction of [userId] (D-01) and writes one `SANCTIONS_LIFTED` audit row carrying the reason (the
+     * sanction table has no lift-reason column, A6). A lift with nothing open is a silent no-op: no audit row. A lift never
+     * notifies the user (D-08).
+     */
+    @Transactional
+    fun lift(principal: AdminPrincipal, userId: UUID, reason: String, meta: AdminRequestMeta): LiftResult {
+        if (userRepository.lockById(userId).isEmpty()) throw ResourceNotFoundException("User not found")
+        val lifted = sanctionService.lift(userId, principal.adminId)
+        if (lifted == 0) return LiftResult(0)
+        auditService.record(
+            action = AdminAuditAction.SANCTIONS_LIFTED,
+            outcome = AdminAuditOutcome.SUCCESS,
+            actorAdminId = principal.adminId,
+            meta = meta,
+            targetType = TARGET_USER,
+            targetId = userId.toString(),
+            reason = reason.trim(),
+            details = "liftedCount=$lifted"
+        )
+        return LiftResult(lifted)
     }
 
     private companion object {
