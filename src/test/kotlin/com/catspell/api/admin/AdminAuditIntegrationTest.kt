@@ -210,6 +210,31 @@ class AdminAuditIntegrationTest : BaseIntegrationTest() {
             Prepared("/api/admin/users/$id/warn", mapOf("reasonCode" to "SPAM"), id.toString()) {
                 "user_warnings=${count("user_warnings")}"
             }
+        },
+        Entry("POST", "/api/admin/users/{id}/suspend", AdminAuditAction.USER_SUSPENDED, "USER", 200) {
+            val id = seedUser("suspend-target-${++sequence}@example.com")
+            Prepared("/api/admin/users/$id/suspend", mapOf("reasonCode" to "SPAM", "durationDays" to 3), id.toString()) {
+                "suspensions=${count("user_sanctions WHERE type = 'SUSPENSION'")}"
+            }
+        },
+        Entry("POST", "/api/admin/users/{id}/ban", AdminAuditAction.USER_BANNED, "USER", 200) {
+            val id = seedUser("ban-target-${++sequence}@example.com")
+            Prepared("/api/admin/users/$id/ban", mapOf("reasonCode" to "SPAM"), id.toString()) {
+                "bans=${count("user_sanctions WHERE type = 'BAN'")}"
+            }
+        },
+        Entry("POST", "/api/admin/users/{id}/lift", AdminAuditAction.SANCTIONS_LIFTED, "USER", 200) {
+            // A lift with nothing open is a silent no-op by design (D-04), so seed one open suspension for it to lift.
+            val id = seedUser("lift-target-${++sequence}@example.com")
+            val now = support.clock.instant()
+            jdbcTemplate.update(
+                "INSERT INTO user_sanctions (id, user_id, type, reason_code, starts_at, ends_at, created_by_admin_id) " +
+                    "VALUES (?, ?, 'SUSPENSION', 'SPAM', ?, ?, ?)",
+                UUID.randomUUID(), id, Timestamp.from(now), Timestamp.from(now.plus(Duration.ofDays(1))), acting.admin.id
+            )
+            Prepared("/api/admin/users/$id/lift", emptyMap(), id.toString()) {
+                "open=${count("user_sanctions WHERE user_id = '$id' AND lifted_at IS NULL")}"
+            }
         }
     )
 

@@ -2062,6 +2062,123 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
 
+  /api/admin/users/{id}/suspend:
+    post:
+      operationId: suspendUser
+      tags: [Admin]
+      summary: Suspend a user for 1 to 365 days
+      description: |
+        Appends a timed suspension that ends at the server clock plus `durationDays`
+        and revokes the user's refresh tokens; the user's next request answers `403`
+        `ACCOUNT_SUSPENDED`. Suspending an already suspended user stacks another open
+        suspension. A user who is banned is refused with `409` `USER_ALREADY_BANNED`.
+        The reason is mandatory free text. Audited as `USER_SUSPENDED` in the same
+        transaction. The user is notified by email and push after the action commits;
+        a rejected request notifies nobody.
+      security:
+        - adminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/moderatedUserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SuspendUserRequest'
+      responses:
+        '200':
+          description: Suspension recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuspendUserResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '404':
+          $ref: '#/components/responses/AdminNotFound'
+        '409':
+          $ref: '#/components/responses/AdminConflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /api/admin/users/{id}/ban:
+    post:
+      operationId: banUser
+      tags: [Admin]
+      summary: Ban a user
+      description: |
+        Appends a permanent ban, ends the user's matches, denylists the account email
+        and revokes the user's refresh tokens. Banning a user who is already banned is
+        an idempotent no-op: `200` with the existing sanction id and `applied` false,
+        with no audit row and no notice. Two concurrent requests produce one ban. The
+        reason is mandatory free text. Audited as `USER_BANNED` in the same
+        transaction. The user is notified by email and push after the action commits.
+      security:
+        - adminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/moderatedUserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BanUserRequest'
+      responses:
+        '200':
+          description: Ban recorded, or already in place (`applied` false)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BanUserResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '404':
+          $ref: '#/components/responses/AdminNotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /api/admin/users/{id}/lift:
+    post:
+      operationId: liftUser
+      tags: [Admin]
+      summary: Lift every open sanction of a user
+      description: |
+        Lifts all open sanctions of the user at once (every open suspension and the
+        ban) and releases the denylist rows of the lifted bans. Access is restored;
+        matches ended by a ban stay ended. Idempotent: with nothing open the call is
+        `200` with `liftedCount` 0 and writes no audit row. The reason is mandatory
+        free text and is recorded in the audit row. Audited as `SANCTIONS_LIFTED`
+        in the same transaction. The user is not notified.
+      security:
+        - adminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/moderatedUserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LiftSanctionRequest'
+      responses:
+        '200':
+          description: Open sanctions lifted (possibly none)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiftSanctionResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '404':
+          $ref: '#/components/responses/AdminNotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
   /api/admin/audit:
     get:
       operationId: listAuditLog
@@ -2107,6 +2224,9 @@ paths:
               - INVITE_ISSUED
               - WAITLIST_CONVERTED
               - USER_WARNED
+              - USER_SUSPENDED
+              - USER_BANNED
+              - SANCTIONS_LIFTED
         - name: targetType
           in: query
           description: Exact match on the affected object type
@@ -2337,7 +2457,7 @@ components:
       description: |
         Business rule refused the action; nothing changed and nothing was audited.
         `code` is one of `SELF_ACTION_NOT_ALLOWED`, `LAST_ACTIVE_ADMIN`,
-        `ADMIN_EMAIL_EXISTS`, `ADMIN_STATE_UNCHANGED`.
+        `ADMIN_EMAIL_EXISTS`, `ADMIN_STATE_UNCHANGED`, `USER_ALREADY_BANNED`.
       content:
         application/problem+json:
           schema:
@@ -3505,6 +3625,78 @@ components:
         warningId:
           type: string
           format: uuid
+
+    SuspendUserRequest:
+      type: object
+      required: [reasonCode, reason, durationDays]
+      properties:
+        reasonCode:
+          $ref: '#/components/schemas/SanctionReasonCode'
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Mandatory free-text reason, kept in the sanction, the audit row and the user's notice
+        durationDays:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 365
+          description: Whole days from now until the suspension ends
+
+    SuspendUserResponse:
+      type: object
+      required: [sanctionId, endsAt]
+      properties:
+        sanctionId:
+          type: string
+          format: uuid
+        endsAt:
+          type: string
+          format: date-time
+
+    BanUserRequest:
+      type: object
+      required: [reasonCode, reason]
+      properties:
+        reasonCode:
+          $ref: '#/components/schemas/SanctionReasonCode'
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Mandatory free-text reason, kept in the sanction, the audit row and the user's notice
+
+    BanUserResponse:
+      type: object
+      required: [sanctionId, applied]
+      properties:
+        sanctionId:
+          type: string
+          format: uuid
+        applied:
+          type: boolean
+          description: False when the user was already banned and nothing was written
+
+    LiftSanctionRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Mandatory free-text reason, recorded in the audit row
+
+    LiftSanctionResponse:
+      type: object
+      required: [liftedCount]
+      properties:
+        liftedCount:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Number of open sanctions lifted; 0 means there was nothing to lift
 
     AuditEntryResponse:
       type: object

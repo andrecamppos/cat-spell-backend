@@ -201,7 +201,7 @@ app:
 - **Bans and the denylist.** A ban records the normalized email address on a hashed denylist (SHA-256 of the normalized address, never the address itself). The denylist row survives deletion of the account, so a banned person cannot register again, under any spelling of the address, by deleting the account first. Each ban owns its own denylist row, so lifting a ban releases only the mailboxes that ban recorded; two accounts whose addresses normalize to the same mailbox keep it denied until the last of their bans is lifted. The denylist applies to registration and to email change (both requesting and confirming), so a banned mailbox cannot be attached to another account.
 - **One open ban per account.** An account has at most one open ban, enforced by a partial unique index in the database and by serializing concurrent ban calls on the account row. Banning an already banned account returns the existing ban and does not write, revoke tokens, end matches, record the mailbox or notify a second time, even when two calls race.
 - **Device tokens are kept.** A sanction never deletes or changes push device tokens. Message and match pushes involving a sanctioned account are suppressed instead, so the tokens remain available when the sanction ends.
-- **Who applies sanctions.** Operators apply and lift sanctions through the admin panel in a later phase. This release enforces sanctions only; it adds no endpoint that applies or lifts one.
+- **Who applies sanctions.** Operators suspend (1 to 365 days), ban and lift through `/api/admin/users/{id}/suspend`, `/api/admin/users/{id}/ban` and `/api/admin/users/{id}/lift`, each with a mandatory reason of at most 1000 characters and each audited in the same transaction. A repeat ban of an already banned account and a lift with nothing open change nothing and write no audit row; suspending a banned account is refused with `409` `USER_ALREADY_BANNED`; a second suspension of a suspended account stacks as another open suspension. A lift lifts every open sanction of the account at once.
 - **No user logout route.** No user logout endpoint exists today, so no path is exempt from the restriction and the device-unregister route is gated too (D-01). The exemption list is the named constant `SANCTION_EXEMPT_PATH_PREFIXES`, which is empty; it is the single place to change if a logout route is added.
 
 ### Moderation notices
@@ -346,6 +346,9 @@ Every admin action that matters writes one row to `admin_audit_log` in the same 
 | `INVITE_ISSUED` | An operator issued an invite code (`target_type` `INVITE`) |
 | `WAITLIST_CONVERTED` | An operator converted a waitlist entry into an emailed invite (`target_type` `WAITLIST_ENTRY`) |
 | `USER_WARNED` | An admin warned a user (`target_type` `USER`); `details` names the warning id and reason code. A warning changes no access |
+| `USER_SUSPENDED` | An admin suspended a user (`target_type` `USER`); `details` names the sanction id, reason code, duration in days and end instant |
+| `USER_BANNED` | An admin banned a user (`target_type` `USER`); `details` names the sanction id and reason code. A repeat ban of an already banned user writes no row |
+| `SANCTIONS_LIFTED` | An admin lifted every open sanction of a user (`target_type` `USER`); `reason` is the lift reason and `details` counts the lifted sanctions. A lift with nothing open writes no row |
 
 A rejected business action (a `409`, a validation `400`) rolls back and writes no row. A sign-in step that cannot name an account (an unparseable or expired challenge) writes no row either.
 
