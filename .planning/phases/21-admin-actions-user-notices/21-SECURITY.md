@@ -87,3 +87,11 @@ created: "2026-12-13"
 - [x] All threats have a disposition (mitigate / accept / transfer)
 - [x] Accepted risks documented in Accepted Risks Log
 - [x] `threats_open: 0` confirmed
+
+## Security Audit 2026-12-13
+
+| Metric | Count |
+|---|---|
+| Threats found | 30 |
+| Closed | 30 |
+| Open | 0 |
