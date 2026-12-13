@@ -6,6 +6,7 @@ import com.catspell.api.moderation.service.PhotoQuarantineService
 import com.catspell.api.profile.model.UserPhotoRepository
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.Pageable
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import java.time.Clock
@@ -14,9 +15,10 @@ import java.util.UUID
 
 /**
  * Finishes photo quarantines that the after-commit listener did not complete (crash, storage outage, race), see
- * [PhotoQuarantineService] (D-15). Each run takes one page of at most [BATCH_SIZE] PENDING rows per photo type that were
- * removed at least [GRACE] ago; the grace period keeps the sweeper from racing the listener of a fresh removal. Safe to
- * run on several instances and repeatedly: the service is idempotent and its final mark is conditional.
+ * [PhotoQuarantineService] (D-15). Each run finishes at most [BATCH_SIZE] PENDING rows per photo type that were removed
+ * at least [GRACE] ago, paging past rows that fail so they cannot starve newer ones; the grace period keeps the sweeper
+ * from racing the listener of a fresh removal. Safe to run on several instances and repeatedly: the service is idempotent
+ * and its final mark is conditional.
  *
  * Time comes from the injected [Clock] only. Logs carry the photo type and id only, never a key or an exception message.
  */
@@ -45,22 +47,37 @@ class PhotoQuarantineSweeper(
     /** Runs one sweep and returns how many rows this run finished. */
     fun sweepOnce(): Int {
         val cutoff = clock.instant().minus(GRACE)
-        val page = PageRequest.of(0, BATCH_SIZE)
-        return finish(PhotoKind.USER, userPhotoRepository.findQuarantinePending(cutoff, page)) +
-            finish(PhotoKind.CAT, catPhotoRepository.findQuarantinePending(cutoff, page))
+        return sweepType(PhotoKind.USER) { userPhotoRepository.findQuarantinePending(cutoff, it) } +
+            sweepType(PhotoKind.CAT) { catPhotoRepository.findQuarantinePending(cutoff, it) }
     }
 
-    private fun finish(kind: PhotoKind, ids: List<UUID>): Int {
+    /**
+     * Finishes up to [BATCH_SIZE] rows of one photo type. A row that did not finish (storage failure, or nothing to confirm
+     * in storage) stays PENDING at the head of the ordered result, so the next page starts after those rows: a permanently
+     * failing row costs one retry per run and can never starve the rows behind it.
+     */
+    private fun sweepType(kind: PhotoKind, fetch: (Pageable) -> List<UUID>): Int {
         var finished = 0
-        for (id in ids) {
-            try {
-                if (quarantineService.quarantine(kind, id)) finished++
-            } catch (e: Exception) {
-                log.warn("Photo quarantine retry failed: kind={} photoId={}", kind, id)
+        var notFinished = 0
+        while (finished < BATCH_SIZE) {
+            val ids = fetch(PageRequest.of(0, notFinished + BATCH_SIZE)).drop(notFinished)
+            if (ids.isEmpty()) break
+            for (id in ids) {
+                if (finished >= BATCH_SIZE) break
+                if (finish(kind, id)) finished++ else notFinished++
             }
+            if (ids.size < BATCH_SIZE) break
         }
         return finished
     }
+
+    private fun finish(kind: PhotoKind, id: UUID): Boolean =
+        try {
+            quarantineService.quarantine(kind, id)
+        } catch (e: Exception) {
+            log.warn("Photo quarantine retry failed: kind={} photoId={}", kind, id)
+            false
+        }
 
     companion object {
         val GRACE: Duration = Duration.ofSeconds(120)
