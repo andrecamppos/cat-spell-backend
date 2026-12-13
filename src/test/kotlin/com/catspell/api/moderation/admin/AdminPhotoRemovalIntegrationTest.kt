@@ -247,7 +247,11 @@ class AdminPhotoRemovalIntegrationTest : BaseIntegrationTest() {
 
         assertFalse(second["applied"].asBoolean())
         assertEquals("REMOVED", second["status"].asText())
-        assertEquals(afterFirst, fixtures.photoRow("user_photos", photo.id), "the row is byte-identical, removed_at not overwritten")
+        // quarantine_state is excluded: the after-commit quarantine (plan 05) may finish it between the two reads.
+        assertEquals(
+            afterFirst - "quarantine_state", fixtures.photoRow("user_photos", photo.id) - "quarantine_state",
+            "the row is identical, removed_at not overwritten"
+        )
         assertEquals(ADMIN_TEST_ANCHOR, instantOf(fixtures.photoRow("user_photos", photo.id)["removed_at"]))
         assertEquals(1, photoAudit(), "still one audit row")
         await().during(Duration.ofMillis(800)).atMost(Duration.ofSeconds(4)).untilAsserted { assertEquals(1, sent.size, "still one notice") }

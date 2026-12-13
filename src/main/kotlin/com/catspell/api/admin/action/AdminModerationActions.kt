@@ -10,6 +10,7 @@ import com.catspell.api.common.exception.AdminConflictException
 import com.catspell.api.common.exception.ResourceNotFoundException
 import com.catspell.api.moderation.event.ModerationNoticeEvent
 import com.catspell.api.moderation.event.NoticeKind
+import com.catspell.api.moderation.event.PhotoQuarantineRequestedEvent
 import com.catspell.api.moderation.event.noticeLabel
 import com.catspell.api.moderation.model.PhotoKind
 import com.catspell.api.moderation.model.SanctionReasonCode
@@ -231,6 +232,8 @@ class AdminModerationActions(
         eventPublisher.publishEvent(
             ModerationNoticeEvent(outcome.ownerUserId, NoticeKind.PHOTO_REMOVED, photoId, reasonCode.noticeLabel(), text, null)
         )
+        // Storage is moved only after commit and never on the request thread; the sweeper finishes anything interrupted (D-15).
+        eventPublisher.publishEvent(PhotoQuarantineRequestedEvent(kind, photoId))
         return RemovePhotoResult(photoId, applied = true)
     }
 

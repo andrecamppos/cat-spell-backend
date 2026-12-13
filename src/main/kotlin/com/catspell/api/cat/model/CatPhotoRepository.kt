@@ -35,4 +35,10 @@ interface CatPhotoRepository : JpaRepository<CatPhoto, UUID> {
     @Transactional
     @Query("UPDATE CatPhoto p SET p.mediumS3Key = :key WHERE p.id = :id AND p.mediumS3Key IS NULL")
     fun setMediumKeyIfMissing(@Param("id") id: UUID, @Param("key") key: String): Int
+
+    /** Marks the quarantine of a removed photo DONE. Conditional on PENDING so a second concurrent finisher is a no-op (D-15). */
+    @Modifying
+    @Transactional
+    @Query("UPDATE CatPhoto p SET p.quarantineState = 'DONE' WHERE p.id = :id AND p.quarantineState = 'PENDING'")
+    fun markQuarantineDone(@Param("id") id: UUID): Int
 }

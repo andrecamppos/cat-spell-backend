@@ -24,6 +24,7 @@ storage:
     endpoint: ${S3_ENDPOINT:http://localhost:9002}
     region: ${S3_REGION:us-east-1}
     bucket: ${S3_BUCKET:catspell-photos}
+    quarantine-bucket: ${S3_QUARANTINE_BUCKET:catspell-quarantine}   # private bucket for removed photos; must differ from bucket and stay private (no policy, no ACL)
     access-key: ${S3_ACCESS_KEY:catspell}
     secret-key: ${S3_SECRET_KEY:catspell123}
 
@@ -56,6 +57,7 @@ app:
   moderation:
     appeal-email: ${MODERATION_APPEAL_EMAIL:}   # support address named in every moderation notice; NO default, startup fails when blank or not an email address
   photos:
+    quarantine-sweep-interval-ms: ${PHOTO_QUARANTINE_SWEEP_INTERVAL_MS:300000}   # delay between sweeps that finish interrupted photo quarantines
     medium-backfill:
       enabled: ${PHOTO_MEDIUM_BACKFILL_ENABLED:false}   # set true for ONE deploy to generate missing 800px renditions, then back to false; idempotent, re-runs only process rows still missing a key
   age:

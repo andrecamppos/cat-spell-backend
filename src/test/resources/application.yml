@@ -27,6 +27,7 @@ storage:
     endpoint: http://localhost:9002
     region: us-east-1
     bucket: catspell-photos
+    quarantine-bucket: catspell-quarantine
     access-key: catspell
     secret-key: catspell123
 
@@ -57,6 +58,8 @@ app:
     operator-email: ops@catspell.example
   moderation:
     appeal-email: appeals@catspell.example
+  photos:
+    quarantine-sweep-interval-ms: 86400000
   invite:
     enabled: ${INVITE_ENABLED:false}
   waitlist:
