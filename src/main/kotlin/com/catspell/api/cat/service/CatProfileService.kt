@@ -4,7 +4,12 @@ import com.catspell.api.auth.model.UserRepository
 import com.catspell.api.cat.model.*
 import com.catspell.api.common.exception.CatLimitExceededException
 import com.catspell.api.common.exception.ResourceNotFoundException
+import com.catspell.api.moderation.model.PhotoKind
+import com.catspell.api.moderation.service.PhotoQuarantineService
+import com.catspell.api.profile.model.PhotoStatus
+import com.catspell.api.profile.model.QuarantineState
 import com.catspell.api.profile.service.StorageService
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
@@ -15,8 +20,11 @@ class CatProfileService(
     private val catProfileRepository: CatProfileRepository,
     private val userRepository: UserRepository,
     private val catPhotoRepository: CatPhotoRepository,
-    private val storageService: StorageService
+    private val storageService: StorageService,
+    private val photoQuarantineService: PhotoQuarantineService
 ) {
+
+    private val log = LoggerFactory.getLogger(CatProfileService::class.java)
 
     companion object {
         const val MAX_CATS_PER_USER = 5
@@ -76,6 +84,15 @@ class CatProfileService(
             ?: throw ResourceNotFoundException("Cat profile not found")
 
         val photos = catPhotoRepository.findByCatProfileId(catId)
+        // Removed photos still waiting for quarantine would otherwise vanish with the cascade below, together with the
+        // evidence. Best effort: a storage failure is logged by photo id and never blocks the deletion (ADM-04, D-15).
+        photos.filter { it.status == PhotoStatus.REMOVED && it.quarantineState == QuarantineState.PENDING }.forEach { photo ->
+            try {
+                photoQuarantineService.quarantine(PhotoKind.CAT, requireNotNull(photo.id))
+            } catch (e: Exception) {
+                log.warn("Photo quarantine before cat profile deletion failed: photoId={}", photo.id)
+            }
+        }
         photos.forEach { photo ->
             storageService.deleteObject(photo.s3Key)
             photo.thumbnailS3Key?.let { storageService.deleteObject(it) }

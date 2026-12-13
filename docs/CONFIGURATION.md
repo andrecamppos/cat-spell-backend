@@ -20,6 +20,7 @@ cp .env.example .env
 | `S3_ENDPOINT` | Yes | `http://localhost:9002` | S3-compatible endpoint URL |
 | `S3_REGION` | Yes | `us-east-1` | S3 region |
 | `S3_BUCKET` | Yes | `catspell-photos` | S3 bucket name for photos |
+| `S3_QUARANTINE_BUCKET` | No | `catspell-quarantine` | Private bucket holding the objects of removed photos; must differ from `S3_BUCKET` and be non-blank, or startup fails (`storage.s3.quarantine-bucket`). See [Photo quarantine](#photo-quarantine) |
 | `S3_ACCESS_KEY` | Yes | `catspell` | S3 access key |
 | `S3_SECRET_KEY` | Yes | `catspell123` | S3 secret key |
 | `EMAIL_ENABLED` | No | `false` | `true` sends real email through Resend; `false` uses the no-op logging sender (`email.enabled`) |
@@ -39,6 +40,7 @@ cp .env.example .env
 | `SANCTION_GATE_TTL_SECONDS` | No | `60` | How long a cached account-restriction lookup is trusted, in seconds (`app.sanction.gate-ttl-seconds`). See [Account Sanctions](#account-sanctions) |
 | `SANCTION_GATE_MAX_SIZE` | No | `100000` | Maximum number of accounts held in the restriction cache (`app.sanction.gate-max-size`). See [Account Sanctions](#account-sanctions) |
 | `PHOTO_MEDIUM_BACKFILL_ENABLED` | No | `false` | When `true`, generates the 800px card rendition for existing photos that lack one, once at startup (`app.photos.medium-backfill.enabled`). See [Photo medium rendition backfill](#photo-medium-rendition-backfill) |
+| `PHOTO_QUARANTINE_SWEEP_INTERVAL_MS` | No | `300000` | Delay between runs of the sweeper that finishes interrupted photo quarantines (`app.photos.quarantine-sweep-interval-ms`). See [Photo quarantine](#photo-quarantine) |
 | `MODERATION_APPEAL_EMAIL` | Yes | none | Support address every moderation notice tells the user to write to when contesting a decision (`app.moderation.appeal-email`). No default: startup fails when it is blank or not an email address. See [Moderation notices](#moderation-notices) |
 | `ADMIN_JWT_SECRET` | Yes | none | Base64 text of at least 64 bytes that signs operator tokens (`app.admin.jwt-secret`). Must differ from `JWT_SECRET`. No default: startup fails if it is blank, weak or equal to `JWT_SECRET`. See [Generating admin secrets](#generating-admin-secrets) |
 | `ADMIN_TOTP_ENCRYPTION_KEY` | Yes | none | Base64 text of exactly 32 bytes, the AES-256-GCM key that protects authenticator secrets at rest (`app.admin.totp-encryption-key`). No default: startup fails if it is blank or not 32 bytes. Losing or rotating it invalidates every enrolled authenticator |
@@ -124,6 +126,7 @@ storage:
     endpoint: ${S3_ENDPOINT:http://localhost:9002}
     region: ${S3_REGION:us-east-1}
     bucket: ${S3_BUCKET:catspell-photos}
+    quarantine-bucket: ${S3_QUARANTINE_BUCKET:catspell-quarantine}
     access-key: ${S3_ACCESS_KEY:catspell}
     secret-key: ${S3_SECRET_KEY:catspell123}
 ```
@@ -211,6 +214,26 @@ app:
 - **Positions are not renumbered.** The other photos of the gallery keep their stored display positions, so removing the middle photo of three leaves positions 0 and 2.
 - **Only ACTIVE photos.** A photo that is not active (an upload still `PENDING`) is refused with `409` `PHOTO_NOT_ACTIVE`. Removing a photo that is already removed changes nothing and writes no audit row.
 - **The owner is notified.** The photo's owner (for a cat photo, the cat's owner) receives a notice after commit, including when the account is suspended or banned.
+
+### Photo quarantine
+
+```yaml
+storage:
+  s3:
+    quarantine-bucket: ${S3_QUARANTINE_BUCKET:catspell-quarantine}
+app:
+  photos:
+    quarantine-sweep-interval-ms: ${PHOTO_QUARANTINE_SWEEP_INTERVAL_MS:300000}
+```
+
+A removed photo must stop being reachable through its public URL while the evidence is kept. The quarantine moves the photo's objects (original, thumbnail and medium rendition, every key the row has) into a separate private bucket.
+
+- **What happens on removal.** The request soft-removes the photo and audits it (see [Photo removal](#photo-removal)). After that transaction commits, a background task copies every key into the quarantine bucket under the same key, deletes the public keys only after all copies succeeded, and finally sets `quarantine_state` to `DONE`. The request thread never touches storage, and a storage outage never fails the removal. The row and its key columns stay in the database.
+- **The bucket must stay private.** The application creates the quarantine bucket at startup with a plain create request: it never sets a bucket policy or an ACL on it. Keep Block Public Access (or the equivalent of your storage) enabled for this bucket and use storage credentials that are not shared with any client application. The name must differ from `S3_BUCKET`; a blank value, or the same name, stops startup. Quarantined objects are never served, presigned or listed by any endpoint.
+- **The sweeper.** Every `PHOTO_QUARANTINE_SWEEP_INTERVAL_MS` (default 5 minutes) a scheduled job retries rows still `PENDING` that were removed more than 120 seconds ago, in batches of 50 per photo type (user and cat), oldest removal first. It completes partial states (some keys already copied, or already deleted), is idempotent and safe on several instances, and logs the photo type and id only, never a storage key, a reason or an exception message. A key that exists in neither bucket (data lost earlier) is logged by photo id and the row still finishes `DONE`, because leaving it `PENDING` would retry forever and preserve nothing.
+- **Finding stuck rows.** `SELECT id, removed_at FROM user_photos WHERE quarantine_state = 'PENDING' ORDER BY removed_at` (and the same on `cat_photos`). A row older than the grace period that stays `PENDING` means the quarantine bucket is missing or unreachable, or the credentials lack permission: the public objects are still in place and nothing was lost. Fix the storage problem; the next sweep finishes the row. Rows that keep failing are retried first on every run, so resolve them promptly. There is no health check for the quarantine bucket; repeated `Photo quarantine retry failed` warnings are the signal.
+- **Deleting a cat profile.** Deleting a cat removes all its photo rows and public objects. REMOVED photos of that cat still `PENDING` are quarantined first, best effort: if storage is down the deletion still succeeds and that evidence is lost with the cascade.
+- **Open decision for the owner (not decided in this phase).** Quarantined originals are kept indefinitely and are readable only with the application's storage credentials. There is no retention period, no purge job, and no legal-hold or illegal-content (for example child-safety) reporting procedure. The retention and reporting policy must be decided before launch.
 
 ### Moderation notices
 
