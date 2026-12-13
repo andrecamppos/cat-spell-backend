@@ -1,9 +1,9 @@
 ---
 phase: "21"
 slug: admin-actions-user-notices
-status: draft
-nyquist_compliant: false
-wave_0_complete: false
+status: validated
+nyquist_compliant: true
+wave_0_complete: true
 created: "2026-12-13"
 ---
 
@@ -32,24 +32,24 @@ created: "2026-12-13"
 
 | Req | Behavior | Test Type | Automated Command | File Exists |
 |-----|----------|-----------|-------------------|-------------|
-| SANC-01 | suspend/ban/lift require reason; append-only rows; immediate enforcement; lift idempotent; validation 400/404/401 | integration | `./gradlew test --tests "*AdminSanctionActionsIntegrationTest"` | ❌ W0 |
-| SANC-07 | warn writes warning + audit row, access unchanged | integration | `./gradlew test --tests "*AdminWarnIntegrationTest"` | ❌ W0 |
-| ADM-04 | photo removal: REMOVED, hidden everywhere, public keys 404, originals quarantined | integration (MinIO) | `./gradlew test --tests "*AdminPhotoRemovalIntegrationTest"` | ❌ W0 |
-| ADM-04 | sweeper retry idempotent; owner delete of REMOVED 404 | integration | `./gradlew test --tests "*PhotoQuarantineSweeperIntegrationTest"` | ❌ W0 |
-| PHOTO-04 | removed photo frees upload cap | integration | in AdminPhotoRemovalIntegrationTest | ❌ W0 |
-| ADM-06 | email + push after warn/suspend/ban/removal; none on lift; no reporter identity | integration + unit | `./gradlew test --tests "*ModerationNotice*"` | ❌ W0 |
-| NOTE-02 | failing email/push never rolls back; sent after commit | integration | same | ❌ W0 |
-| cross | V29 migration on pristine DB | migration | `./gradlew test --tests "*ModerationV29MigrationTest"` | ❌ W0 |
-| cross | startup fails when appeal-email blank | context | `./gradlew test --tests "*ModerationPropertiesStartupTest"` | ❌ W0 |
-| cross | audit coverage table + docs route/action lists | existing, edited | `./gradlew test --tests "*AdminAuditIntegrationTest" --tests "*AdminDocsConsistencyTest"` | ✅ |
+| SANC-01 | suspend/ban/lift require reason; append-only rows; immediate enforcement; lift idempotent; validation 400/404/401 | integration | `./gradlew test --tests "*AdminSanctionActionsIntegrationTest"` | ✅ green |
+| SANC-07 | warn writes warning + audit row, access unchanged | integration | `./gradlew test --tests "*AdminWarnIntegrationTest"` | ✅ green |
+| ADM-04 | photo removal: REMOVED, hidden everywhere, public keys 404, originals quarantined | integration (MinIO) | `./gradlew test --tests "*AdminPhotoRemovalIntegrationTest"` | ✅ green |
+| ADM-04 | sweeper retry idempotent; owner delete of REMOVED 404 | integration | `./gradlew test --tests "*PhotoQuarantineSweeperIntegrationTest" --tests "*PhotoRemovalOwnerRulesIntegrationTest" --tests "*AdminPhotoVisibilityIntegrationTest"` | ✅ green |
+| PHOTO-04 | removed photo frees upload cap | integration | `./gradlew test --tests "*PhotoRemovalOwnerRulesIntegrationTest"` | ✅ green |
+| ADM-06 | email + push after warn/suspend/ban/removal; none on lift; no reporter identity | integration + unit | `./gradlew test --tests "*ModerationNotice*"` | ✅ green |
+| NOTE-02 | failing email/push never rolls back; sent after commit | integration | same | ✅ green |
+| cross | V29 migration on pristine DB | migration | `./gradlew test --tests "*ModerationV29MigrationTest"` | ✅ green |
+| cross | startup fails when appeal-email blank | context | `./gradlew test --tests "*ModerationPropertiesStartupTest"` | ✅ green |
+| cross | audit coverage table + docs route/action lists | existing, edited | `./gradlew test --tests "*AdminAuditIntegrationTest" --tests "*AdminDocsConsistencyTest"` | ✅ green |
 
 ## Wave 0 Requirements
 
-- [ ] Test classes listed above
-- [ ] src/test/resources/application.yml: app.moderation.appeal-email, storage.s3.quarantine-bucket
-- [ ] Helper to seed removable photos and read S3 object existence per bucket
-- [ ] Mechanism to force a quarantine copy failure for the sweeper test
-- [ ] Extend AdminAuditIntegrationTest.table() and AdminDocsConsistencyTest.ADMIN_ROUTES
+- [x] Test classes listed above
+- [x] src/test/resources/application.yml: app.moderation.appeal-email, storage.s3.quarantine-bucket
+- [x] Helper to seed removable photos and read S3 object existence per bucket
+- [x] Mechanism to force a quarantine copy failure for the sweeper test
+- [x] Extend AdminAuditIntegrationTest.table() and AdminDocsConsistencyTest.ADMIN_ROUTES
 
 ## Manual-Only Verifications
 
@@ -57,10 +57,18 @@ All phase behaviors have automated verification.
 
 ## Validation Sign-Off
 
-- [ ] All tasks have `<automated>` verify or Wave 0 dependencies
-- [ ] Sampling continuity: no 3 consecutive tasks without automated verify
-- [ ] Wave 0 covers all MISSING references
-- [ ] No watch-mode flags
-- [ ] `nyquist_compliant: true` set in frontmatter
+- [x] All tasks have `<automated>` verify or Wave 0 dependencies
+- [x] Sampling continuity: no 3 consecutive tasks without automated verify
+- [x] Wave 0 covers all MISSING references
+- [x] No watch-mode flags
+- [x] `nyquist_compliant: true` set in frontmatter
 
-**Approval:** pending
+**Approval:** validated 2026-12-13
+
+## Validation Audit 2026-12-13
+
+| Metric | Count |
+|---|---|
+| Gaps found | 0 |
+| Resolved | 0 |
+| Escalated | 0 |
