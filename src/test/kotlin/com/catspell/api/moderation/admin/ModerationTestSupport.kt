@@ -26,22 +26,53 @@ class ModerationTestSupport(
     /** A photo row and its storage keys; the rendition keys are null when the row has none. */
     data class SeededPhoto(val id: UUID, val s3Key: String, val thumbnailKey: String?, val mediumKey: String?)
 
-    /** Inserts one `user_photos` row with unique storage keys and returns it. No object is uploaded. */
-    fun seedUserPhoto(userId: UUID, status: String = "ACTIVE", displayOrder: Int = 0): SeededPhoto =
-        seed("user_photos", "user_id", userId, "photos/$userId", status, displayOrder)
+    /**
+     * Inserts one `user_photos` row with unique storage keys and returns it. No object is uploaded. [removedAt] and
+     * [quarantineState] seed a REMOVED row without going through the admin route; [withMediumKey] false leaves the medium key null.
+     */
+    fun seedUserPhoto(
+        userId: UUID,
+        status: String = "ACTIVE",
+        displayOrder: Int = 0,
+        removedAt: Instant? = null,
+        quarantineState: String? = null,
+        withMediumKey: Boolean = true
+    ): SeededPhoto =
+        seed("user_photos", "user_id", userId, "photos/$userId", status, displayOrder, removedAt, quarantineState, withMediumKey)
 
-    /** Inserts one `cat_photos` row with unique storage keys and returns it. No object is uploaded. */
-    fun seedCatPhoto(catId: UUID, status: String = "ACTIVE", displayOrder: Int = 0): SeededPhoto =
-        seed("cat_photos", "cat_profile_id", catId, "cats/$catId", status, displayOrder)
+    /** Inserts one `cat_photos` row with unique storage keys and returns it. No object is uploaded. See [seedUserPhoto]. */
+    fun seedCatPhoto(
+        catId: UUID,
+        status: String = "ACTIVE",
+        displayOrder: Int = 0,
+        removedAt: Instant? = null,
+        quarantineState: String? = null,
+        withMediumKey: Boolean = true
+    ): SeededPhoto =
+        seed("cat_photos", "cat_profile_id", catId, "cats/$catId", status, displayOrder, removedAt, quarantineState, withMediumKey)
 
-    private fun seed(table: String, ownerColumn: String, ownerId: UUID, prefix: String, status: String, order: Int): SeededPhoto {
+    private fun seed(
+        table: String,
+        ownerColumn: String,
+        ownerId: UUID,
+        prefix: String,
+        status: String,
+        order: Int,
+        removedAt: Instant?,
+        quarantineState: String?,
+        withMediumKey: Boolean
+    ): SeededPhoto {
         val id = UUID.randomUUID()
-        val photo = SeededPhoto(id, "$prefix/$id.jpg", "thumbnails/$ownerId/$id.jpg", "medium/$ownerId/$id.jpg")
+        val photo = SeededPhoto(
+            id, "$prefix/$id.jpg", "thumbnails/$ownerId/$id.jpg", if (withMediumKey) "medium/$ownerId/$id.jpg" else null
+        )
         jdbcTemplate.update(
             "INSERT INTO $table (id, $ownerColumn, s3_key, thumbnail_s3_key, medium_s3_key, display_order, content_type, " +
-                "file_size_bytes, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'image/jpeg', 1024, ?, ?)",
+                "file_size_bytes, status, created_at, removed_at, quarantine_state) " +
+                "VALUES (?, ?, ?, ?, ?, ?, 'image/jpeg', 1024, ?, ?, ?, ?)",
             id, ownerId, photo.s3Key, photo.thumbnailKey, photo.mediumKey, order, status,
-            Timestamp.from(Instant.now().truncatedTo(ChronoUnit.SECONDS))
+            Timestamp.from(Instant.now().truncatedTo(ChronoUnit.SECONDS)),
+            removedAt?.let { Timestamp.from(it) }, quarantineState
         )
         return photo
     }

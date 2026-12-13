@@ -39,4 +39,15 @@ interface UserPhotoRepository : JpaRepository<UserPhoto, UUID> {
     @Transactional
     @Query("UPDATE UserPhoto p SET p.quarantineState = 'DONE' WHERE p.id = :id AND p.quarantineState = 'PENDING'")
     fun markQuarantineDone(@Param("id") id: UUID): Int
+
+    /**
+     * Ids of removed photos whose quarantine is still PENDING and that were removed at or before [cutoff], oldest removal
+     * first and then by id so the order is stable when several rows share one removal instant (D-15). Matches the V29
+     * partial index on `quarantine_state = 'PENDING'`.
+     */
+    @Query(
+        "SELECT p.id FROM UserPhoto p WHERE p.quarantineState = 'PENDING' AND p.removedAt <= :cutoff " +
+            "ORDER BY p.removedAt ASC, p.id ASC"
+    )
+    fun findQuarantinePending(@Param("cutoff") cutoff: Instant, pageable: Pageable): List<UUID>
 }
