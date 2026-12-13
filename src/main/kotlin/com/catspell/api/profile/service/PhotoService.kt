@@ -129,12 +129,20 @@ class PhotoService(
         val photo = userPhotoRepository.findByIdAndUserId(photoId, userId)
             ?: throw ResourceNotFoundException("Photo not found")
 
+        // A photo removed by moderation is evidence: to its owner it is indistinguishable from an absent one, and no
+        // storage object or row is touched (D-13).
+        if (photo.status == PhotoStatus.REMOVED) {
+            throw ResourceNotFoundException("Photo not found")
+        }
+
         storageService.deleteObject(photo.s3Key)
         photo.thumbnailS3Key?.let { storageService.deleteObject(it) }
         photo.mediumS3Key?.let { storageService.deleteObject(it) }
         userPhotoRepository.delete(photo)
 
+        // REMOVED rows keep their stored display_order (D-16); only the rows the owner can still see are renumbered.
         val remaining = userPhotoRepository.findByUserIdOrderByDisplayOrderAsc(userId)
+            .filter { it.status != PhotoStatus.REMOVED }
         remaining.forEachIndexed { index, p -> p.displayOrder = index }
         userPhotoRepository.saveAll(remaining)
     }
