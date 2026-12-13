@@ -5,16 +5,16 @@ milestone_name: Admin Moderation
 current_phase: 21
 current_phase_name: Admin Actions & User Notices
 status: executing
-stopped_at: Completed 21-04-PLAN.md
-last_updated: "2026-12-13T17:35:57.898Z"
+stopped_at: Completed 21-05-PLAN.md
+last_updated: "2026-12-13T18:06:37.415Z"
 last_activity: 2026-12-13
 last_activity_desc: Phase 21 execution started
-state_head: 2b30bdc83ce6bbb54d474c4570c0368cfa679d80
+state_head: 41871b519f604cf15e4594efb3d3f5103106837d
 progress:
   total_phases: 5
   completed_phases: 2
   total_plans: 35
-  completed_plans: 33
+  completed_plans: 34
   percent: 40
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 ## Current Position
 
 Phase: 21 (Admin Actions & User Notices) — EXECUTING
-Plan: 5 of 6
+Plan: 6 of 6
 Status: Ready to execute
 Last activity: 2026-12-13 — Phase 21 execution started
 
@@ -84,6 +84,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 21 P02 | 31 min | 3 tasks | 16 files |
 | Phase 21 P03 | 47 min | 3 tasks | 10 files |
 | Phase 21 P04 | 36 min | 3 tasks | 16 files |
+| Phase 21 P05 | 29 min | 3 tasks | 19 files |
 
 ## Accumulated Context
 
@@ -144,6 +145,9 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 21]: Plan 21-03: sanction actions take the per-user row lock first; no-op ban/lift and rejected actions return or throw before the audit write and notice publish (D-04, A2, A3)
 - [Phase 21]: Photo removal rules live in one transition(): REMOVED is a 200 no-op, non-ACTIVE is 409 PHOTO_NOT_ACTIVE, ACTIVE is soft-removed with quarantine PENDING; audit and notice only from the wrapper
 - [Phase 21]: Photo status and quarantine values are PhotoStatus and QuarantineState constants next to UserPhoto; removal never renumbers display_order or touches storage
+- [Phase 21]: Quarantine copies every key before deleting any public key and tolerates only a NoSuchKey source answer; a missing quarantine bucket keeps public objects and the row PENDING
+- [Phase 21]: Sweeper takes the oldest 50 PENDING rows per photo type per run after a 120 s grace; permanently failing rows are retried first (documented limit)
+- [Phase 21]: Retention and illegal-content handling of quarantined originals is an open owner decision, documented in CONFIGURATION.md
 
 ### Pending Todos
 
@@ -175,8 +179,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-13T17:35:57.484Z
-Stopped at: Completed 21-04-PLAN.md
+Last session: 2026-12-13T18:06:36.991Z
+Stopped at: Completed 21-05-PLAN.md
 Resume file: None
 
 ---
