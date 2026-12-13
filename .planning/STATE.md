@@ -5,16 +5,16 @@ milestone_name: Admin Moderation
 current_phase: 21
 current_phase_name: Admin Actions & User Notices
 status: executing
-stopped_at: Completed 21-02-PLAN.md
-last_updated: "2026-12-13T16:17:24.719Z"
+stopped_at: Completed 21-03-PLAN.md
+last_updated: "2026-12-13T17:03:16.475Z"
 last_activity: 2026-12-13
 last_activity_desc: Phase 21 execution started
-state_head: 24c0858003e99fd5e1d5f1eb6373e49442e63e07
+state_head: 807a799e3d41d23f5d8ebb79d8a265d54348eccd
 progress:
   total_phases: 5
   completed_phases: 2
   total_plans: 35
-  completed_plans: 31
+  completed_plans: 32
   percent: 40
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 ## Current Position
 
 Phase: 21 (Admin Actions & User Notices) — EXECUTING
-Plan: 3 of 6
+Plan: 4 of 6
 Status: Ready to execute
 Last activity: 2026-12-13 — Phase 21 execution started
 
@@ -82,6 +82,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 20 P13 | 5 min | 2 tasks | 4 files |
 | Phase 21 P01 | 28 min | 3 tasks | 14 files |
 | Phase 21 P02 | 31 min | 3 tasks | 16 files |
+| Phase 21 P03 | 47 min | 3 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -139,6 +140,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 21]: V29 carries the whole Phase 21 schema (warnings plus photo removal columns and partial PENDING indexes) so the phase needs one migration
 - [Phase 21]: Warnings are append-only history and never change access or escalate (D-06, D-07)
 - [Phase 21]: 21-02: notice delivery is best effort (@Async AFTER_COMMIT, no outbox or retry); push carries reason label and appeal address only, email carries the escaped free text; notifyModerationNotice is the single exemption from the restricted-account push gate
+- [Phase 21]: Plan 21-03: sanction actions take the per-user row lock first; no-op ban/lift and rejected actions return or throw before the audit write and notice publish (D-04, A2, A3)
 
 ### Pending Todos
 
@@ -170,8 +172,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-13T16:17:24.297Z
-Stopped at: Completed 21-02-PLAN.md
+Last session: 2026-12-13T17:03:16.026Z
+Stopped at: Completed 21-03-PLAN.md
 Resume file: None
 
 ---
