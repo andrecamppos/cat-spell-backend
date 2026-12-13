@@ -204,6 +204,14 @@ app:
 - **Who applies sanctions.** Operators suspend (1 to 365 days), ban and lift through `/api/admin/users/{id}/suspend`, `/api/admin/users/{id}/ban` and `/api/admin/users/{id}/lift`, each with a mandatory reason of at most 1000 characters and each audited in the same transaction. A repeat ban of an already banned account and a lift with nothing open change nothing and write no audit row; suspending a banned account is refused with `409` `USER_ALREADY_BANNED`; a second suspension of a suspended account stacks as another open suspension. A lift lifts every open sanction of the account at once.
 - **No user logout route.** No user logout endpoint exists today, so no path is exempt from the restriction and the device-unregister route is gated too (D-01). The exemption list is the named constant `SANCTION_EXEMPT_PATH_PREFIXES`, which is empty; it is the single place to change if a logout route is added.
 
+### Photo removal
+
+- **Route.** Operators remove a photo through `POST /api/admin/photos/{type}/{photoId}/remove`, where `type` is `user` or `cat` (lowercase, case-sensitive), with a mandatory reason code and a reason of at most 1000 characters. The call is audited as `PHOTO_REMOVED` in the same transaction.
+- **Soft removal.** The photo row stays with status `REMOVED` and keeps who removed it, when and why; nothing is deleted. The stored objects are queued for quarantine (`quarantine_state` `PENDING`) and moved after the request commits.
+- **Positions are not renumbered.** The other photos of the gallery keep their stored display positions, so removing the middle photo of three leaves positions 0 and 2.
+- **Only ACTIVE photos.** A photo that is not active (an upload still `PENDING`) is refused with `409` `PHOTO_NOT_ACTIVE`. Removing a photo that is already removed changes nothing and writes no audit row.
+- **The owner is notified.** The photo's owner (for a cat photo, the cat's owner) receives a notice after commit, including when the account is suspended or banned.
+
 ### Moderation notices
 
 When an admin warns a user, suspends them, bans them or removes one of their photos, the user is told. Lifting a sanction sends no notice.
@@ -349,6 +357,7 @@ Every admin action that matters writes one row to `admin_audit_log` in the same 
 | `USER_SUSPENDED` | An admin suspended a user (`target_type` `USER`); `details` names the sanction id, reason code, duration in days and end instant |
 | `USER_BANNED` | An admin banned a user (`target_type` `USER`); `details` names the sanction id and reason code. A repeat ban of an already banned user writes no row |
 | `SANCTIONS_LIFTED` | An admin lifted every open sanction of a user (`target_type` `USER`); `reason` is the lift reason and `details` counts the lifted sanctions. A lift with nothing open writes no row |
+| `PHOTO_REMOVED` | An admin removed a photo (`target_type` `USER_PHOTO` or `CAT_PHOTO`, `target_id` the photo id); `details` names the owner user id and reason code. Removing an already removed photo writes no row |
 
 A rejected business action (a `409`, a validation `400`) rolls back and writes no row. A sign-in step that cannot name an account (an unparseable or expired challenge) writes no row either.
 

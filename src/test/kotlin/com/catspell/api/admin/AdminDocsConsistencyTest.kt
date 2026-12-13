@@ -141,7 +141,8 @@ class AdminDocsConsistencyTest {
             "AdminRefreshRequest", "AdminChangePasswordRequest", "AdminSummary", "CreateAdminRequest",
             "ResetAdminPasswordRequest", "AdminActionRequest", "AuditPage", "AuditEntryResponse",
             "ConvertWaitlistRequest", "WarnUserRequest", "WarnUserResponse", "SuspendUserRequest", "SuspendUserResponse",
-            "BanUserRequest", "BanUserResponse", "LiftSanctionRequest", "LiftSanctionResponse"
+            "BanUserRequest", "BanUserResponse", "LiftSanctionRequest", "LiftSanctionResponse",
+            "RemovePhotoRequest", "RemovePhotoResponse"
         )
         val missing = expected.filter { name -> openApi.keys.none { it.startsWith("components.schemas.$name.") } }
         assertTrue(missing.isEmpty()) { "components.schemas lacks: $missing" }
@@ -169,6 +170,7 @@ class AdminDocsConsistencyTest {
             "post" to "/api/admin/users/{id}/suspend",
             "post" to "/api/admin/users/{id}/ban",
             "post" to "/api/admin/users/{id}/lift",
+            "post" to "/api/admin/photos/{type}/{photoId}/remove",
             "get" to "/api/admin/audit"
         )
     }

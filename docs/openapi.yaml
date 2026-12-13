@@ -2179,6 +2179,54 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
 
+  /api/admin/photos/{type}/{photoId}/remove:
+    post:
+      operationId: removePhoto
+      tags: [Admin]
+      summary: Remove a user or cat photo
+      description: |
+        Soft-removes an ACTIVE user photo (`type` `user`) or cat photo (`type` `cat`):
+        the row stays with status `REMOVED` and who, when and why, nothing is deleted
+        and the display positions of the other photos are not renumbered. The stored
+        objects are queued for quarantine and moved after commit. The reason is
+        mandatory free text. Audited as `PHOTO_REMOVED` in the same transaction
+        (target type `USER_PHOTO` or `CAT_PHOTO`). The photo's owner (for a cat photo,
+        the cat's owner) is notified by email and push after the action commits, even
+        when sanctioned. Removing a photo that is already `REMOVED` is an idempotent
+        no-op: `200` with `applied` false, with no audit row and no notice. Two
+        concurrent requests produce one removal. A photo that is not `ACTIVE` (an
+        upload still `PENDING`) is `409` `PHOTO_NOT_ACTIVE`. The `type` segment is
+        lowercase and case-sensitive; any other value is `400`. An id that belongs to
+        the other photo type is `404`.
+      security:
+        - adminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/photoType'
+        - $ref: '#/components/parameters/photoId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RemovePhotoRequest'
+      responses:
+        '200':
+          description: Photo removed, or already removed (`applied` false)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RemovePhotoResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '404':
+          $ref: '#/components/responses/AdminNotFound'
+        '409':
+          $ref: '#/components/responses/AdminConflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
   /api/admin/audit:
     get:
       operationId: listAuditLog
@@ -2227,6 +2275,7 @@ paths:
               - USER_SUSPENDED
               - USER_BANNED
               - SANCTIONS_LIFTED
+              - PHOTO_REMOVED
         - name: targetType
           in: query
           description: Exact match on the affected object type
@@ -2321,6 +2370,15 @@ components:
       schema:
         type: string
         format: uuid
+
+    photoType:
+      name: type
+      in: path
+      required: true
+      description: Which photo table the id belongs to (lowercase, case-sensitive)
+      schema:
+        type: string
+        enum: [user, cat]
 
     targetUserId:
       name: targetUserId
@@ -2457,7 +2515,7 @@ components:
       description: |
         Business rule refused the action; nothing changed and nothing was audited.
         `code` is one of `SELF_ACTION_NOT_ALLOWED`, `LAST_ACTIVE_ADMIN`,
-        `ADMIN_EMAIL_EXISTS`, `ADMIN_STATE_UNCHANGED`, `USER_ALREADY_BANNED`.
+        `ADMIN_EMAIL_EXISTS`, `ADMIN_STATE_UNCHANGED`, `USER_ALREADY_BANNED`, `PHOTO_NOT_ACTIVE`.
       content:
         application/problem+json:
           schema:
@@ -3697,6 +3755,32 @@ components:
           format: int32
           minimum: 0
           description: Number of open sanctions lifted; 0 means there was nothing to lift
+
+    RemovePhotoRequest:
+      type: object
+      required: [reasonCode, reason]
+      properties:
+        reasonCode:
+          $ref: '#/components/schemas/SanctionReasonCode'
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Mandatory free-text reason, kept on the photo row, in the audit row and in the owner's notice
+
+    RemovePhotoResponse:
+      type: object
+      required: [photoId, status, applied]
+      properties:
+        photoId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [REMOVED]
+        applied:
+          type: boolean
+          description: False when the photo was already removed and nothing was written
 
     AuditEntryResponse:
       type: object

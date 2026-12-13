@@ -235,6 +235,20 @@ class AdminAuditIntegrationTest : BaseIntegrationTest() {
             Prepared("/api/admin/users/$id/lift", emptyMap(), id.toString()) {
                 "open=${count("user_sanctions WHERE user_id = '$id' AND lifted_at IS NULL")}"
             }
+        },
+        Entry("POST", "/api/admin/photos/{type}/{photoId}/remove", AdminAuditAction.PHOTO_REMOVED, "USER_PHOTO", 200) {
+            val owner = seedUser("photo-owner-${++sequence}@example.com")
+            val photoId = UUID.randomUUID()
+            val now = Timestamp.from(Instant.now().truncatedTo(ChronoUnit.SECONDS))
+            // Every NOT NULL column is supplied: the create-drop test schema has no DB defaults.
+            jdbcTemplate.update(
+                "INSERT INTO user_photos (id, user_id, s3_key, display_order, content_type, file_size_bytes, status, created_at) " +
+                    "VALUES (?, ?, ?, 0, 'image/jpeg', 1024, 'ACTIVE', ?)",
+                photoId, owner, "photos/$owner/$photoId.jpg", now
+            )
+            Prepared("/api/admin/photos/user/$photoId/remove", mapOf("reasonCode" to "INAPPROPRIATE_CONTENT"), photoId.toString()) {
+                "removed=${count("user_photos WHERE id = '$photoId' AND status = 'REMOVED'")}"
+            }
         }
     )
 
