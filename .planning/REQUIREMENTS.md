@@ -42,7 +42,7 @@
 ### Notices (NOTE)
 
 - [ ] **ADM-06**: The affected user gets an email, plus push where tokens exist, for photo removal, warning, suspension or ban. It states the reason and how to contest it, and never reveals the reporter.
-- [ ] **NOTE-02**: Notices send asynchronously after commit. A send failure never rolls back the sanction.
+- [x] **NOTE-02**: Notices send asynchronously after commit. A send failure never rolls back the sanction.
 
 ## Future Requirements
 
@@ -85,7 +85,7 @@
 | ADM-04 | Phase 21 | Pending |
 | PHOTO-04 | Phase 21 | Pending |
 | ADM-06 | Phase 21 | Pending |
-| NOTE-02 | Phase 21 | Pending |
+| NOTE-02 | Phase 21 | Complete |
 | ADM-03 | Phase 22 | Pending |
 | RPT-02 | Phase 22 | Pending |
 | RPT-03 | Phase 22 | Pending |
