@@ -17,6 +17,7 @@ interface CatPhotoRepository : JpaRepository<CatPhoto, UUID> {
     fun countByCatProfileIdAndStatus(catProfileId: UUID, status: String): Int
     fun findByIdAndCatProfileId(id: UUID, catProfileId: UUID): CatPhoto?
     fun findByCatProfileId(catProfileId: UUID): List<CatPhoto>
+    fun existsByCatProfileIdAndQuarantineState(catProfileId: UUID, quarantineState: String): Boolean
     fun findByStatusAndCreatedAtBefore(status: String, cutoff: Instant): List<CatPhoto>
     fun findByCatProfileIdAndStatusAndCreatedAtBefore(catProfileId: UUID, status: String, cutoff: Instant): List<CatPhoto>
 

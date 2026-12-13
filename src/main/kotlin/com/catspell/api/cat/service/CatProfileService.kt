@@ -85,13 +85,19 @@ class CatProfileService(
 
         val photos = catPhotoRepository.findByCatProfileId(catId)
         // Removed photos still waiting for quarantine would otherwise vanish with the cascade below, together with the
-        // evidence. Best effort: a storage failure is logged by photo id and never blocks the deletion (ADM-04, D-15).
+        // evidence. Try to quarantine them first; a storage failure is logged by photo id. If any of them is still PENDING
+        // afterwards the deletion is aborted (nothing is deleted, retry later): deleting then would destroy the evidence
+        // exactly when the quarantine could not preserve it (ADM-04, D-15).
         photos.filter { it.status == PhotoStatus.REMOVED && it.quarantineState == QuarantineState.PENDING }.forEach { photo ->
             try {
                 photoQuarantineService.quarantine(PhotoKind.CAT, requireNotNull(photo.id))
             } catch (e: Exception) {
                 log.warn("Photo quarantine before cat profile deletion failed: photoId={}", photo.id)
             }
+        }
+        // Re-read from the database: the bulk DONE update does not refresh the entities loaded above.
+        if (catPhotoRepository.existsByCatProfileIdAndQuarantineState(catId, QuarantineState.PENDING)) {
+            throw IllegalStateException("Cat has removed photos awaiting quarantine; retry later")
         }
         photos.forEach { photo ->
             storageService.deleteObject(photo.s3Key)

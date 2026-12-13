@@ -30,8 +30,8 @@ import java.util.UUID
 
 /**
  * ADM-04 / D-15: deleting a cat profile removes every photo row and public object, so REMOVED photos still waiting for
- * quarantine are quarantined first (best effort) and the evidence survives the cascade. A quarantine failure never blocks
- * the deletion. Not @Transactional.
+ * quarantine are quarantined first and the evidence survives the cascade. A quarantine failure aborts the deletion (409)
+ * so nothing is destroyed. Not @Transactional.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -103,16 +103,23 @@ class CatProfileDeleteQuarantineIntegrationTest : BaseIntegrationTest() {
     }
 
     @Test
-    fun `a quarantine failure never blocks deleting the cat`() {
+    fun `a quarantine failure aborts deleting the cat and keeps the evidence`() {
         val photo = seedRemovedWithObjects()
         storage.dropBucket(quarantineBucket)
         try {
-            deleteCat()
+            mockMvc.perform(delete("/api/cats/$catId").header("Authorization", "Bearer ${owner.token}"))
+                .andExpect(status().isConflict)
         } finally {
             storage.createBucket(quarantineBucket)
         }
 
-        assertEquals(0, count("SELECT COUNT(*) FROM cat_photos WHERE id = ?", photo.id))
+        assertEquals(1, count("SELECT COUNT(*) FROM cat_photos WHERE id = ?", photo.id))
+        assertEquals(1, count("SELECT COUNT(*) FROM cat_profiles WHERE id = ?", catId))
+        keys(photo).forEach { assertTrue(storage.objectExists(publicBucket, it), "public object kept") }
+
+        // Once the storage is back the retry quarantines the evidence and deletes the cat.
+        deleteCat()
+        keys(photo).forEach { assertTrue(storage.objectExists(quarantineBucket, it), "evidence is in quarantine") }
         assertEquals(0, count("SELECT COUNT(*) FROM cat_profiles WHERE id = ?", catId))
     }
 
