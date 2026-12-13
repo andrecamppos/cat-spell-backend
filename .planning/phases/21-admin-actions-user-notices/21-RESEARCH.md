@@ -392,14 +392,14 @@ Replace `EmailSender` with a `@Primary` MockK bean via `@TestConfiguration`, cal
 | A7 | Quarantine retention window / CSAM-illegal-content escalation duty are NOT handled in this phase (originals are kept indefinitely; no reporting workflow) | Open Questions | Legal exposure in some jurisdictions; STATE.md flags it for the owner |
 | A8 | Single production instance, so no `SKIP LOCKED` on the sweeper (idempotency covers overlap) | Pattern 6 | Duplicate work only, not corruption |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **Quarantine retention and illegal-content duty**
    - What we know: STATE.md lists "quarantine retention window, CSAM/illegal-content escalation duty (raise with owner)" as a Phase 21 research flag; CONTEXT is silent.
    - What's unclear: how long originals are kept, who may access the bucket, whether a legal reporting duty applies.
-   - Recommendation: ship keep-indefinitely with bucket access limited to the app credential, document it in CONFIGURATION.md, and raise the policy question with the owner (not a code blocker).
-2. **`deleteCatProfile` vs un-quarantined REMOVED photos** - see Pitfall 1; recommended best-effort synchronous quarantine before cascade. Confirm acceptable.
-3. **Quarantine bucket permissions in production** - the S3 credential must be able to `CreateBucket`/`PutObject`/`CopyObject` on it; if the bucket is pre-provisioned, `@PostConstruct` create failure is only logged (matches `StorageService` behaviour) but copies will then fail and rows stay PENDING. Recommend an `S3HealthIndicator`-style check for the quarantine bucket (optional).
+   - Recommendation: ship keep-indefinitely with bucket access limited to the app credential, document it in CONFIGURATION.md, and raise the policy question with the owner (not a code blocker). **RESOLVED:** plan 21-05 ships keep-indefinitely; the policy decision is an owner-level item flagged in plan 21-05 and docs/CONFIGURATION.md.
+2. **`deleteCatProfile` vs un-quarantined REMOVED photos** - see Pitfall 1; recommended best-effort synchronous quarantine before cascade. **RESOLVED:** adopted in plan 21-05.
+3. **Quarantine bucket permissions in production** - the S3 credential must be able to `CreateBucket`/`PutObject`/`CopyObject` on it; if the bucket is pre-provisioned, `@PostConstruct` create failure is only logged (matches `StorageService` behaviour) but copies will then fail and rows stay PENDING. Recommend an `S3HealthIndicator`-style check for the quarantine bucket (optional). **RESOLVED:** documented as a deployment prerequisite in plan 21-05 runbook docs.
 
 ## Environment Availability
 
