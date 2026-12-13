@@ -39,6 +39,7 @@ cp .env.example .env
 | `SANCTION_GATE_TTL_SECONDS` | No | `60` | How long a cached account-restriction lookup is trusted, in seconds (`app.sanction.gate-ttl-seconds`). See [Account Sanctions](#account-sanctions) |
 | `SANCTION_GATE_MAX_SIZE` | No | `100000` | Maximum number of accounts held in the restriction cache (`app.sanction.gate-max-size`). See [Account Sanctions](#account-sanctions) |
 | `PHOTO_MEDIUM_BACKFILL_ENABLED` | No | `false` | When `true`, generates the 800px card rendition for existing photos that lack one, once at startup (`app.photos.medium-backfill.enabled`). See [Photo medium rendition backfill](#photo-medium-rendition-backfill) |
+| `MODERATION_APPEAL_EMAIL` | Yes | none | Support address every moderation notice tells the user to write to when contesting a decision (`app.moderation.appeal-email`). No default: startup fails when it is blank or not an email address. See [Moderation notices](#moderation-notices) |
 | `ADMIN_JWT_SECRET` | Yes | none | Base64 text of at least 64 bytes that signs operator tokens (`app.admin.jwt-secret`). Must differ from `JWT_SECRET`. No default: startup fails if it is blank, weak or equal to `JWT_SECRET`. See [Generating admin secrets](#generating-admin-secrets) |
 | `ADMIN_TOTP_ENCRYPTION_KEY` | Yes | none | Base64 text of exactly 32 bytes, the AES-256-GCM key that protects authenticator secrets at rest (`app.admin.totp-encryption-key`). No default: startup fails if it is blank or not 32 bytes. Losing or rotating it invalidates every enrolled authenticator |
 | `ADMIN_ALLOWED_ORIGINS` | No | blank | Exact browser origins the operator panel may call `/api/admin` from, comma-separated (`app.admin.allowed-origins`). Blank denies every browser origin; a wildcard fails startup. See [CORS](#cors-for-the-operator-panel) |
@@ -47,7 +48,7 @@ cp .env.example .env
 | `ADMIN_RECOVERY_TOTP_EMAIL` | No | blank | Email of the admin whose authenticator is reset at startup, together with `ADMIN_RECOVERY_REQUEST_ID` (`app.admin.recovery-totp-email`). See [TOTP recovery](#totp-recovery) |
 | `ADMIN_RECOVERY_REQUEST_ID` | No | blank | One-shot identifier of a recovery request, at most 128 characters; a reset applies once per id (`app.admin.recovery-request-id`). Allowed characters `A-Z a-z 0-9 . _ : -`. Use a new id for every recovery |
 
-Except the two admin secrets, all variables have development defaults. For production, **`JWT_SECRET`**, **`DATABASE_PASSWORD`**, **`S3_ACCESS_KEY`**, and **`S3_SECRET_KEY`** must be overridden with secure values, and **`ADMIN_JWT_SECRET`** and **`ADMIN_TOTP_ENCRYPTION_KEY`** must be set: they have no default and the application does not start without them.
+Except the two admin secrets and `MODERATION_APPEAL_EMAIL`, all variables have development defaults. For production, **`JWT_SECRET`**, **`DATABASE_PASSWORD`**, **`S3_ACCESS_KEY`**, and **`S3_SECRET_KEY`** must be overridden with secure values, and **`ADMIN_JWT_SECRET`**, **`ADMIN_TOTP_ENCRYPTION_KEY`** and **`MODERATION_APPEAL_EMAIL`** must be set: they have no default and the application does not start without them.
 
 ### Generating a JWT Secret
 
@@ -202,6 +203,21 @@ app:
 - **Device tokens are kept.** A sanction never deletes or changes push device tokens. Message and match pushes involving a sanctioned account are suppressed instead, so the tokens remain available when the sanction ends.
 - **Who applies sanctions.** Operators apply and lift sanctions through the admin panel in a later phase. This release enforces sanctions only; it adds no endpoint that applies or lifts one.
 - **No user logout route.** No user logout endpoint exists today, so no path is exempt from the restriction and the device-unregister route is gated too (D-01). The exemption list is the named constant `SANCTION_EXEMPT_PATH_PREFIXES`, which is empty; it is the single place to change if a logout route is added.
+
+### Moderation notices
+
+When an admin warns a user, suspends them, bans them or removes one of their photos, the user is told. Lifting a sanction sends no notice.
+
+```yaml
+app:
+  moderation:
+    appeal-email: ${MODERATION_APPEAL_EMAIL:}   # no default; startup fails when blank or not an email address
+```
+
+- **Channels.** The user receives an email at their account address and a push notification on every active device. A suspended or banned user still receives the push; match and message pushes to them stay suppressed.
+- **Content.** The email states the action, the reason label, the admin's free-text reason and a reference id, and asks the user to write to `MODERATION_APPEAL_EMAIL` quoting it. The push carries only the reason label and the appeal address, never the free text, because it can show on a lock screen. The reporter is never named and no notice mentions a report.
+- **Delivery.** Notices are sent asynchronously after the action commits. Delivery is best effort with no retry and no outbox: a failed email or push is lost and logged by notice kind only, and never rolls back or fails the action. One channel failing does not skip the other.
+- **Appeal address.** There is no appeal form or link in this release; the address is the only way to contest a decision. Set it to a mailbox someone reads.
 
 ### Admin Identity and Sessions
 
