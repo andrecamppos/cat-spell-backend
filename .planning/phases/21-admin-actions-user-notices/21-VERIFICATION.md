@@ -1,6 +1,6 @@
 ---
 phase: 21-admin-actions-user-notices
-verified: 2026-12-13T19:30:00Z
+verified: 2026-12-14T11:00:00Z
 status: passed
 score: 5/5 must-haves verified
 covered_files:
@@ -17,134 +17,135 @@ covered_files:
   - ".planning/phases/21-admin-actions-user-notices/21-06-PLAN.md"
   - ".planning/phases/21-admin-actions-user-notices/21-06-SUMMARY.md"
   - "src/main/kotlin/com/catspell/api/admin/action/AdminModerationActions.kt"
+  - "src/main/kotlin/com/catspell/api/cat/service/CatPhotoService.kt"
+  - "src/main/kotlin/com/catspell/api/cat/service/CatProfileService.kt"
   - "src/main/kotlin/com/catspell/api/common/scheduling/PhotoQuarantineSweeper.kt"
   - "src/main/kotlin/com/catspell/api/email/service/ModerationNoticeEmailRenderer.kt"
   - "src/main/kotlin/com/catspell/api/moderation/controller/AdminModerationController.kt"
   - "src/main/kotlin/com/catspell/api/moderation/event/ModerationNoticeListener.kt"
   - "src/main/kotlin/com/catspell/api/moderation/service/PhotoQuarantineService.kt"
   - "src/main/kotlin/com/catspell/api/moderation/service/PhotoRemovalService.kt"
+  - "src/main/kotlin/com/catspell/api/profile/service/PhotoService.kt"
+  - "src/main/kotlin/com/catspell/api/push/service/PushNotificationService.kt"
   - "src/main/resources/db/migration/V29__moderation_warnings_and_photo_removal.sql"
-covered_digest: "v3:sha256:e191eea9f23b1c9c12108f062a4e3325bb391797d0c009026b00a886e7110453"
+covered_digest: "v3:sha256:c70bfe94036f90728e59d1549fcef741c3ae060c77691b459aa8643a7acea2c3"
 behavior_unverified: 0
 overrides_applied: 0
+re_verification:
+  previous_status: passed
+  previous_score: 5/5
+  gaps_closed: []
+  gaps_remaining: []
+  regressions: []
 advisory:
-  - finding: "WR-01 cat profile deletion destroys unquarantined evidence when quarantine fails"
+  - finding: "WR-02 fix (owner delete takes a PESSIMISTIC_WRITE row lock to serialize against an in-flight moderator removal) has no concurrency test"
     category: other
-    reason: "Evidence-preservation edge case (storage outage plus owner deleting the cat profile before the sweeper runs). Does not break the removal/quarantine truth on the normal or tested failure paths."
-    evidence_status: "code read confirms the catch-and-continue at CatProfileService.kt:89-101; no failing test cited"
-  - finding: "WR-02 owner delete can race a moderator removal (no row lock on owner delete path)"
-    category: other
-    reason: "Narrow race between an owner delete and an admin removal of the same photo."
-    evidence_status: "code read confirms findByIdAndUserId is unlocked; no failing test cited"
-  - finding: "WR-03 sweeper can starve behind 50+ permanently failing rows per type"
-    category: other
-    reason: "Fixed first page (0, 50) per sweep; only bites with a sustained poison-row population."
-    evidence_status: "code read confirms PageRequest.of(0, BATCH_SIZE); no failing test cited"
-  - finding: "WR-04 photo marked DONE when none of its objects exist in either bucket"
-    category: other
-    reason: "Deliberate and tested ('a photo whose keys exist nowhere finishes DONE so it is not retried forever'); the review argues it hides a wrong-bucket misconfiguration."
-    evidence_status: "behavior is covered by an existing passing test, so it is a design decision to revisit, not a regression"
+    reason: "REVIEW-FIX itself says the race is not covered by a new test and asks for human verification of the locking semantics. The static rule (owner DELETE of an already REMOVED photo is 404 and changes nothing) is tested. The lock is the same PESSIMISTIC_WRITE query shape used by the removal service, whose own concurrent-removal test passes."
+    evidence_status: "code read confirms findByIdAndUserIdForUpdate in PhotoService.deletePhoto and CatPhotoService.deletePhoto; no racing test exists"
 ---
 
 # Phase 21: Admin Actions & User Notices Verification Report
 
 **Phase Goal:** Admins can suspend, ban, lift, warn and remove photos with a mandatory reason, and each affected user is told what happened and how to contest it, without the reporter ever being revealed.
-**Verified:** 2026-12-13
+**Verified:** 2026-12-14
 **Status:** passed
-**Re-verification:** No, initial verification
+**Re-verification:** Yes. The earlier report (2026-12-13) predates the WR-01..WR-04 review fixes, which changed `CatProfileService`, `PhotoService`, `CatPhotoService`, `PhotoQuarantineService`, `PhotoQuarantineSweeper` and both photo repositories. Every truth was re-checked against the code as it stands now, with extra scrutiny on the files the fixes touched.
 
 ## Goal Achievement
 
 ### Observable Truths (ROADMAP Success Criteria)
 
 | # | Truth | Status | Evidence |
-|---|-------|--------|----------|
-| 1 | Admin can suspend (finite), ban (permanent) and lift, each with a required reason; effective immediately; append-only; audit row each | VERIFIED | `AdminModerationActions.suspend/ban/lift` (@Transactional) lock the user row, call `SanctionService.suspend/ban/lift` and write `USER_SUSPENDED`/`USER_BANNED`/`SANCTIONS_LIFTED` via `auditService.record` in the same transaction. DTOs enforce `@NotNull reasonCode`, `@NotBlank @Size(max=1000) reason`, `durationDays` `@Min(1) @Max(365)`. `endsAt` is computed from the injected `Clock`. `SanctionService` (Phase 20) appends rows, lift stamps `lifted_at` (no delete), revokes refresh tokens and publishes `SanctionChangedEvent` for immediate gate eviction. Lift with nothing open is a no-op (no audit row, by D-04); a double ban returns the existing BAN with `applied=false`. Covered by `AdminSanctionActionsIntegrationTest` (517 lines). |
-| 2 | Admin can warn a user: notice plus audit entry, no access change | VERIFIED | `warn` appends a row to the new append-only `user_warnings` table (V29), writes `USER_WARNED`, publishes a `WARNING` notice, touches no sanction or token. `WarningService` has no sanction dependency. `AdminWarnIntegrationTest` and `ModerationV29MigrationTest` exist. |
-| 3 | Admin can remove a user/cat photo: hidden everywhere incl. renditions, public URLs stop resolving, originals in private quarantine (retried after commit), not counted toward cap | VERIFIED | `PhotoRemovalService.remove` row-locks and sets `status=REMOVED` plus removal facts and `quarantine_state=PENDING` (rows kept). All read paths filter `ACTIVE` (verified by reading `DiscoveryService`, `ChatService`, `MatchService`, `BlockService`, `PhotoService`/`CatPhotoService` list paths, and the `SwipeRepository` SQL which uses `status='ACTIVE'`). Cap counts only `ACTIVE`+`PENDING` (`PhotoService.kt:59`, `CatPhotoService.kt:63`), so REMOVED is excluded (PHOTO-04). `PhotoQuarantineService.quarantine` copies every present key to a separate `storage.s3.quarantine-bucket` (distinct from the public bucket, enforced at construction; only a plain `createBucket`, no policy or ACL, while the public bucket policy lives only in `StorageService`), deletes public keys only after all copies, marks DONE last. Triggered by an `@Async` AFTER_COMMIT `PhotoQuarantineListener`; `PhotoQuarantineSweeper` retries PENDING rows every 5 min after a 120 s grace. Covered by `AdminPhotoRemovalIntegrationTest`, `AdminPhotoVisibilityIntegrationTest`, `AdminPhotoQuarantineIntegrationTest`, `PhotoQuarantineSweeperIntegrationTest`, `PhotoQuarantineServiceConfigTest`. |
-| 4 | After removal/warn/suspend/ban the user gets email (plus push where tokens exist) with reason and how to contest, no reporter identity | VERIFIED | `ModerationNoticeEvent` carries only user id, kind, reference id (warning/sanction/photo id), reason label, reason text, endsAt: no report or reporter field. `ModerationNoticeEmailRenderer` has fixed subjects per kind, HTML-escapes every interpolated value, states reason label and text, suspension end, and "email {appeal} and quote reference {id}". `ModerationAppealContact` requires a non-blank address containing `@` at startup (`ModerationPropertiesStartupTest` ran green). Push goes through `PushNotificationService.notifyModerationNotice`, which deliberately skips the Phase 20 restricted-account gate (D-12). No notice on lift (D-08). `ModerationNoticeEmailIntegrationTest`, `ModerationNoticePushIntegrationTest`, and a "notice for a user with a report against them contains no report or reporter detail" test exist. |
-| 5 | Notices send async after commit; a failing email/push never rolls back the sanction or removal | VERIFIED | `ModerationNoticeListener.onNotice` is `@Async` + `@TransactionalEventListener(AFTER_COMMIT)`, with separate try/catch for email and push, logging kind only. Events are published inside the action transaction, so a rolled-back action sends nothing. `ModerationNoticeFailureIntegrationTest` covers failing email, failing push, both failing (200 and rows persist) and "notice is sent only after the row is visible to another connection". |
+| - | ----- | ------ | -------- |
+| 1 | Admin can suspend (finite), ban, lift, each with a required reason; immediate effect, append-only storage, audit row each | VERIFIED | `AdminModerationController` exposes `/users/{id}/suspend`, `/ban`, `/lift`. Request DTOs require `reasonCode` (`@NotNull`) and `reason` (`@NotBlank`, `@Size(max=1000)`); `durationDays` is `@Min(1) @Max(365)`. `AdminModerationActions` locks the user row (`lockById`), delegates to `SanctionService` (revokes refresh tokens, ends matches, denylists the email on ban, evicts the gate), and writes one audit row (`USER_SUSPENDED`, `USER_BANNED`, `SANCTIONS_LIFTED`) through `AdminAuditService.record` in the same `@Transactional`. A suspend with an open BAN gives 409 `USER_ALREADY_BANNED`; a repeat ban gives `applied=false` with no audit row; a lift with nothing open writes no audit row. Rows are never deleted: lift stamps `lifted_at` and `lifted_by_admin_id` on the row, and the lift itself is recorded in the audit log. V28 `uq_user_sanctions_open_ban` backs the single-open-BAN rule. 16 tests in `AdminSanctionActionsIntegrationTest` pass, including a concurrent-ban case. |
+| 2 | Admin can warn: notice plus audit entry, no change to access | VERIFIED | `/users/{id}/warn` goes through `AdminModerationActions.warn`, which appends a `user_warnings` row (V29, no update path, no triggers), writes a `USER_WARNED` audit row in the same transaction and publishes a `WARNING` notice. It touches neither `SanctionService` nor tokens. 9 tests in `AdminWarnIntegrationTest` pass. |
+| 3 | Admin can remove a user or cat photo; hidden everywhere including renditions; originals preserved in a private quarantine with cleanup retried after commit; removed photo no longer counts toward the cap | VERIFIED | `PhotoRemovalService.remove` soft-removes under `findByIdForUpdate`: ACTIVE becomes REMOVED with admin id, time, reason and `quarantine_state=PENDING`, the row is kept and `display_order` is untouched. REMOVED is a no-op (`applied=false`); a non-ACTIVE photo is 409; an unknown id is 404. Read paths (`DiscoveryService`, `MatchService`, `ChatService`, `BlockService`, `PhotoService`, `CatPhotoService`, and the `SwipeRepository` feed SQL) filter `status == 'ACTIVE'`. Caps count only ACTIVE and PENDING (`PhotoService` lines 59-60, `CatPhotoService` lines 63-64). The quarantine runs after commit: `PhotoQuarantineService.quarantine` copies every present key, deletes the public keys only after all copies returned, then marks DONE with a conditional update. If no key exists in either bucket the row stays PENDING (WR-04). `PhotoQuarantineSweeper` retries PENDING rows older than 120 s, 50 per type, and pages past failing rows so they cannot starve newer ones (WR-03). The constructor refuses a blank quarantine bucket or one equal to the public bucket; the bucket is created with a plain create request (no policy, no ACL). Tests: `AdminPhotoQuarantineIntegrationTest` (real MinIO, anonymous GET of a quarantined key is not 200, positive control is 200), `PhotoQuarantineSweeperIntegrationTest` (16), `AdminPhotoVisibilityIntegrationTest` (6, each with positive controls), `PhotoRemovalOwnerRulesIntegrationTest` (13). |
+| 4 | After removal, warning, suspension or ban the user gets an email (plus push where tokens exist) stating the reason and how to contest it, with no reporter identity | VERIFIED | `AdminModerationActions` publishes `ModerationNoticeEvent` for WARNING, SUSPENSION, BAN and PHOTO_REMOVED, and not for lift or any no-op. The event carries only user id, kind, reference id, reason label, reason text and `endsAt`, with no report or reporter field. `ModerationNoticeEmailRenderer` uses a fixed subject per kind, HTML-escapes every interpolated value, states the reason label and text, quotes the reference id and names the configured appeal address (`To contest this decision, email ... and quote reference ...`). It contains no URL other than that address. The push body carries the label and the appeal address but not the admin's free text. `PushNotificationService.notifyModerationNotice` skips the restricted-account gate so a just-sanctioned user still gets the notice. `ModerationAppealContact` plus the `application.yml` default (empty, so blank fails startup) are covered by `ModerationPropertiesStartupTest` (blank, no `@` and missing all fail). `ModerationNoticeFailureIntegrationTest` includes a case with a report against the user and asserts the notice contains no report or reporter detail. |
+| 5 | Notices send asynchronously after commit; a failing email or push never rolls back the sanction or removal | VERIFIED | `ModerationNoticeListener.onNotice` is `@Async` plus `@TransactionalEventListener(AFTER_COMMIT)`. The email and push each sit in their own try/catch, so neither failure skips the other or propagates, and logs carry the kind only. `ModerationNoticeFailureIntegrationTest` has email-throws, push-throws and both-throw cases (the warn still returns 200 and the rows persist), a check that the warning row is visible to a second connection at send time, and a check that 400, 404 and 401 send nothing. The quarantine listener and sweeper run the same way (after commit, off the request thread). |
 
-**Score:** 5/5 truths verified, 0 present-but-behavior-unverified.
+**Score:** 5/5 truths verified (0 present but behavior-unverified).
+
+### Plan-level truths and prohibitions
+
+All must-have truths in plans 01-06 were checked against code and tests. Each behavior-dependent one has a passing named test: concurrent ban, concurrent photo removal, after-commit visibility, channel isolation, copy-before-delete ordering, partial-state recovery and sweeper starvation. The judgment-tier prohibitions (no access change from a warning, no reporter in any notice, no free text in push, no URL other than the appeal address, no storage change in the request transaction, no public quarantine bucket, no public delete before all copies, owner cannot touch REMOVED photos, no audit or notice on no-ops and rejections, lift sends no notice) were checked by code reading and by the tests above. These verdicts are LLM-judge, so non-authoritative. The plans mark them `resolved`, and the human UAT (33 passed, 0 issues) and `21-SECURITY.md` (`threats_open: 0`) corroborate them.
 
 ### Required Artifacts
 
 | Artifact | Status | Details |
-|----------|--------|---------|
-| `V29__moderation_warnings_and_photo_removal.sql` | VERIFIED | `user_warnings` (no ON DELETE on user/admin, append-only) plus removal and quarantine columns on both photo tables and partial PENDING indexes |
-| `AdminModerationActions.kt`, `AdminModerationController.kt`, `AdminModerationDtos.kt` | VERIFIED | Substantive and wired; five routes under `/api/admin` (admin chain; the user chain has a `denyAll` backstop) |
-| `WarningService`, `PhotoRemovalService`, `PhotoQuarantineService`, `PhotoQuarantineListener`, `PhotoQuarantineSweeper` | VERIFIED | Substantive and wired (events and `@Scheduled`) |
-| `ModerationNoticeListener`, `ModerationNoticeEmailRenderer`, `ModerationAppealContact`, `PushNotificationService.notifyModerationNotice` | VERIFIED | Substantive and wired |
-| `AdminAuditAction` | VERIFIED | `USER_WARNED`, `USER_SUSPENDED`, `USER_BANNED`, `SANCTIONS_LIFTED`, `PHOTO_REMOVED` added |
-| `application.yml` keys (`storage.s3.quarantine-bucket`, `app.moderation.appeal-email`, `app.photos.quarantine-sweep-interval-ms`) | VERIFIED | Present; appeal email has no default (startup fails when blank) |
-| `docs/openapi.yaml`, `docs/CONFIGURATION.md`, `.env.example` | VERIFIED (spot check) | Moderation routes referenced in openapi; docs-consistency test updated |
+| -------- | ------ | ------- |
+| `V29__moderation_warnings_and_photo_removal.sql` | VERIFIED | `user_warnings` with FKs, no ON DELETE on user and admin, `report_id` ON DELETE SET NULL, removal columns on both photo tables, partial PENDING indexes. `ModerationV29MigrationTest` passes (8). |
+| `AdminModerationActions.kt` | VERIFIED | warn, suspend, ban, lift and removePhoto, each transactional, with an audit row and a notice where required. |
+| `AdminModerationController.kt` | VERIFIED | Five routes, acting admin from `@AuthenticationPrincipal AdminPrincipal`. |
+| `PhotoRemovalService.kt`, `PhotoQuarantineService.kt`, `PhotoQuarantineSweeper.kt`, `PhotoQuarantineListener.kt` | VERIFIED | Substantive and wired (actions publish `PhotoQuarantineRequestedEvent`; the sweeper calls `quarantine(kind, id)`). |
+| `ModerationNoticeListener.kt`, `ModerationNoticeEvents.kt`, `ModerationNoticeEmailRenderer.kt`, `PushNotificationService.notifyModerationNotice` | VERIFIED | The exhaustive `when` over `SanctionReasonCode` and `NoticeKind` breaks the build if a case is added unlabelled. |
+| `PhotoService.kt`, `CatPhotoService.kt`, `CatProfileService.kt` | VERIFIED | Owner delete refuses REMOVED and renumbers only non-removed rows. Cat delete aborts when a removed photo is still PENDING (WR-01). |
 
 ### Key Link Verification
 
-| From | To | Status | Details |
-|------|----|--------|---------|
-| Controller | `AdminModerationActions` | WIRED | Every route calls the matching method with the authenticated `AdminPrincipal` |
-| Actions | `AdminAuditService.record` | WIRED | Same transaction, MANDATORY propagation |
-| Actions | Notice listener | WIRED | `ModerationNoticeEvent` published after audit, consumed AFTER_COMMIT |
-| Actions | Quarantine listener, then sweeper | WIRED | `PhotoQuarantineRequestedEvent` after audit; sweeper is the retry path |
-| Photo read paths | ACTIVE filter | WIRED | Discovery, owner profile, matches, chat, block list, owner photo lists, feed SQL |
-| Upload cap | ACTIVE+PENDING only | WIRED | REMOVED excluded |
+| From | To | Status |
+| ---- | -- | ------ |
+| Controller | `AdminModerationActions` (all five actions) | WIRED |
+| `AdminModerationActions` | `AdminAuditService.record` (same transaction) | WIRED |
+| `AdminModerationActions` | `SanctionService.suspend/ban/lift` and `PhotoRemovalService.remove` | WIRED |
+| `AdminModerationActions` | `ModerationNoticeListener` (publishEvent, after commit) | WIRED |
+| `AdminModerationActions` | `PhotoQuarantineListener` (`PhotoQuarantineRequestedEvent`) | WIRED |
+| `ModerationNoticeListener` | `EmailSender` and `PushNotificationService.notifyModerationNotice` | WIRED |
+| `PhotoQuarantineSweeper` | `PhotoQuarantineService.quarantine` | WIRED |
 
 ### Data-Flow Trace (Level 4)
 
-Reason text flows from the request body to `reasonText` (sanction/warning/photo row), the audit `reason`, the event, and the email body. Removal facts flow from the request to the row and the audit row. No static or hollow values found.
+| Artifact | Data | Source | Real data | Status |
+| -------- | ---- | ------ | --------- | ------ |
+| Notice email and push | reason label, reason text, reference id, `endsAt`, appeal address | admin request, persisted row id, injected Clock, `app.moderation.appeal-email` | yes | FLOWING |
+| Quarantine | keys | `user_photos` and `cat_photos` rows, real S3 copy and delete | yes (MinIO integration test) | FLOWING |
+| Hidden photos | status filters | DB queries (`SwipeRepository`) and entity filters | yes | FLOWING |
 
 ### Behavioral Spot-Checks
 
-| Behavior | Command | Result | Status |
-|----------|---------|--------|--------|
-| Notice renderer escaping, fixed subjects, no reporter data; appeal-email startup validation | `./gradlew test --tests ...ModerationNoticeRendererTest --tests ...ModerationPropertiesStartupTest` | exit 0, XML reports written | PASS |
-| Integration suites (Testcontainers) | not rerun (per instruction: per-wave runs green per executors; full suite is 20+ min) | n/a | SKIP |
+| Behavior | Evidence | Status |
+| -------- | -------- | ------ |
+| Phase-21 test suites | Gradle result XMLs dated 2026-12-14 for all 15 `moderation.admin` classes, `AdminAuditIntegrationTest` and `AdminDocsConsistencyTest`: 0 failures, 0 errors, 0 skipped. The caller reported the full suite green (1118 tests, 0 failures, 1 skipped). No `src/` change since the last commit. | PASS |
+
+I read the existing result files and did not re-run the suite.
 
 ### Probe Execution
 
-No phase-declared probes (`probe-*.sh`). Step skipped.
+SKIPPED. The phase declares no `probe-*.sh`.
 
 ### Requirements Coverage
 
 | Requirement | Source Plan | Description | Status | Evidence |
-|-------------|-------------|-------------|--------|----------|
-| SANC-01 | 21-03 | Suspend/ban/lift, append-only | SATISFIED | Truth 1 |
+| ----------- | ----------- | ----------- | ------ | -------- |
+| SANC-01 | 21-03 | Suspend, ban, lift; append-only | SATISFIED | Truth 1 |
 | SANC-07 | 21-01 | Warn: notice plus audit, no access change | SATISFIED | Truth 2 |
-| ADM-04 | 21-04, 21-05 | Photo removal hidden everywhere, three objects quarantined after commit with retries | SATISFIED | Truth 3 |
-| PHOTO-04 | 21-04, 21-06 | Removed photo not counted toward cap | SATISFIED | Cap query counts ACTIVE+PENDING only |
-| ADM-06 | 21-02, 21-06 | Email plus push, reason and contest info, no reporter | SATISFIED | Truth 4 |
-| NOTE-02 | 21-02 | Async after commit, failure never rolls back | SATISFIED | Truth 5 |
+| ADM-04 | 21-04, 21-05, 21-06 | Remove photo; hidden; quarantine; retries | SATISFIED | Truth 3 |
+| PHOTO-04 | 21-06 | Removed photo does not count toward the upload cap | SATISFIED | Truth 3, cap tests (user and cat) |
+| ADM-06 | 21-02, 21-03, 21-04 | Email and push with reason and how to contest, no reporter | SATISFIED | Truth 4 |
+| NOTE-02 | 21-02 | Async after commit; failure never rolls back | SATISFIED | Truth 5 |
 
-No orphaned requirements: REQUIREMENTS.md maps exactly these six IDs to Phase 21, all marked complete.
-
-### Decision Coverage (CONTEXT.md D-01..D-16)
-
-Spot-checked and honored: D-01 routes, D-02 `durationDays` 1..365 from `Clock`, D-03 reasonCode plus mandatory reason, D-04 lift idempotent/suspend stacks/ban returns existing, D-05 same-transaction audit, D-06/D-07 `user_warnings` append-only with no escalation, D-08 no lift notice, D-09 notice content, D-10 required appeal email, D-11 async AFTER_COMMIT with no outbox, D-12 push exempt from the sanction gate, D-13 soft removal with status/quarantine columns, D-14 separate private bucket, D-15 copy-then-delete-then-mark with sweeper, D-16 no renumbering of removed rows (owner delete filters REMOVED when renumbering).
+All six IDs appear in plan frontmatter and are marked Complete in REQUIREMENTS.md. No orphaned requirement is mapped to Phase 21.
 
 ### Anti-Patterns Found
 
-No `TBD`/`FIXME`/`XXX` in phase source files. No stubs, empty handlers or hardcoded empty data flowing to output. No disabled tests in `src/test/kotlin/.../moderation/admin`.
+No `TBD`, `FIXME` or `XXX` markers were found in the phase's files. No stubs: every artifact is substantive and wired.
 
-### Open Code Review Items (21-REVIEW.md, 0 critical, 4 warnings, 4 info; dispositions all `open`)
+### Deferred Items
 
-Not treated as gaps: none breaks a must-have truth. The core removal, quarantine and sweeper behavior is implemented and tested on the normal path and the tested failure paths (failed copy, missing quarantine bucket, partial copy states, concurrent finishers). All four warnings sit on the evidence-preservation path and are recommended for a follow-up fix or an explicit `deferred`/`skipped` disposition before the milestone ships:
-
-- **WR-01** (`CatProfileService.kt:89-101`): if quarantine fails (storage down), cat profile deletion still deletes the public objects and cascades the rows, destroying the evidence. Confirmed in code.
-- **WR-02** (`PhotoService.kt:127-141`, `CatPhotoService.kt:130-146`): the owner delete loads the photo without a lock, so it can race a concurrent moderator removal. Confirmed in code.
-- **WR-03** (`PhotoQuarantineSweeper.kt:46-51`): every sweep reads page 0 (50 oldest) per type, so 50 or more permanently failing rows would starve newer PENDING rows. Confirmed in code.
-- **WR-04** (`PhotoQuarantineService.kt:86-111`): a row whose keys are missing from both buckets is marked DONE. This is an intentionally tested behavior (`a photo whose keys exist nowhere finishes DONE so it is not retried forever`), but it also hides a wrong-bucket misconfiguration.
-- **IN-01..IN-04** (raw ISO instant in push and email text, duplicated user/cat branches, misleading `ensureBucket` log, `ModerationNoticeEvent.toString()` exposing reason text and user id): cosmetic or defense-in-depth, no must-have impact.
+None. Phase 22 (report triage) and Phase 23 (photo review queue) do not own any Phase 21 truth.
 
 ### Human Verification Required
 
-None. The phase is a backend API with no UI. Real SMTP and FCM delivery is exercised only through captured senders in tests; this is infrastructure integration that the code isolates behind existing `EmailSender` and `PushNotificationService` seams, so no manual step is mandated.
+None outstanding. The UAT is complete: 33 passed, 0 issues.
 
 ### Gaps Summary
 
-No gaps. All 5 roadmap success criteria and all 6 requirement IDs are satisfied by code that exists, is wired, and is covered by tests. Open review warnings WR-01..WR-04 are carried as advisory, recommended-fix items.
+No gaps. Advisory only (see frontmatter): the WR-02 row lock on owner delete has no racing test, and REVIEW-FIX asks for a human to confirm the locking semantics. It does not block the phase, because the plan truths concern the already-REMOVED case and that is tested.
+
+Design notes, not gaps:
+- SC1 says "lifting adds a record". The implementation stamps `lifted_at` on the existing sanction row (the Phase 20 D-07 design) and adds a `SANCTIONS_LIFTED` audit record. Nothing is deleted.
+- The admin's free-text reason goes verbatim into the notice email. Keeping reporter details out of that text is an operator responsibility, which the code cannot enforce.
 
 ---
 
-_Verified: 2026-12-13_
+_Verified: 2026-12-14_
 _Verifier: Claude (gsd-verifier)_
