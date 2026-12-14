@@ -109,7 +109,7 @@ A ban has the same shape with `code` `ACCOUNT_BANNED` and no `suspendedUntil`:
 - Access tokens are not revoked by a sanction, so the same access token works again when a suspension ends or a sanction is lifted. Refresh tokens issued before the sanction were revoked, so a client holding one must sign in again. Login and refresh answer `403` for a sanctioned account, not `401`.
 - Clients should treat `403` with these codes as a terminal account state, not a token problem: do not retry or refresh, show the account state, and (for a suspension) the `suspendedUntil` time.
 - Changing an account's email is refused with `403` `ACCOUNT_BANNED`, with the same body as register, when the new address is on the ban denylist in any spelling. `POST /api/auth/change-email` answers it after the current password check and before the taken-address `409`; `POST /api/auth/confirm-email-change` answers it without consuming the token if the address became banned after the link was issued.
-- A suspension expires by the clock with no operator action. Sanctions are applied and lifted by operators through the admin panel; this API exposes no route that applies or lifts one.
+- A suspension expires by the clock with no operator action. Sanctions are applied and lifted by operators through the admin API described in `docs/openapi.yaml`, not by any user-facing route; the sanctioned user is notified by email and push when a suspension or ban is applied, and lifting a sanction sends no notice.
 
 ---
 
@@ -212,6 +212,8 @@ Check if the profile is complete enough for discovery.
 
 ## User Photos
 
+Photos removed by moderation (see [Moderation notices](#moderation-notices)) never appear in any list, card or profile, to anyone, including their owner. A removal does not renumber the other photos, so `displayOrder` values can have gaps: clients must order by the returned list (already sorted by position), never assume positions are contiguous. The first remaining active photo is the primary one.
+
 ### POST `/api/profile/photos/upload-url`
 
 Request a presigned S3 upload URL.
@@ -236,6 +238,8 @@ Request a presigned S3 upload URL.
 
 **Errors:** `400` invalid content type, `400` max 6 photos reached
 
+The limit counts active and pending photos only; a photo removed by moderation never counts, so a removal frees one slot.
+
 ### POST `/api/profile/photos/{id}/confirm`
 
 Confirm a photo upload. Server verifies the S3 object exists, generates a 200x200 thumbnail and an 800px (long edge) JPEG card rendition at `medium/...`, and activates the photo.
@@ -253,9 +257,11 @@ Confirm a photo upload. Server verifies the S3 object exists, generates a 200x20
 
 ### DELETE `/api/profile/photos/{id}`
 
-Delete a photo. Removes from S3 and reorders remaining photos.
+Delete a photo. Removes from S3 and renumbers the remaining non-removed photos.
 
 **Response (204)**
+
+**Errors:** `404` unknown photo, a photo of another user, or a photo removed by moderation (a removed photo cannot be deleted by its owner).
 
 ### PUT `/api/profile/photos/reorder`
 
@@ -268,13 +274,13 @@ Reorder photos.
 }
 ```
 
-Must include all active photo IDs in the desired order.
+Must include all active photo IDs in the desired order, and only those: a removed photo's id is rejected with `400`.
 
 **Response (200)**
 
 ### GET `/api/profile/photos`
 
-List all active photos in display order.
+List all active photos in display order. Removed photos are not listed.
 
 **Response (200):** array of `PhotoResponse`
 
@@ -333,9 +339,11 @@ Delete a cat profile. Cascades to all cat photos (S3 objects and DB records).
 
 ## Cat Photos
 
+Photos removed by moderation never appear in any list, card or profile, to anyone, including the cat's owner. A removal does not renumber the other photos, so `displayOrder` values can have gaps: clients order by the returned list. The first remaining active photo is the primary one.
+
 ### POST `/api/cats/{catId}/photos/upload-url`
 
-Request a presigned upload URL for a cat photo (max 10 per cat).
+Request a presigned upload URL for a cat photo (max 10 per cat). The limit counts active and pending photos only; a photo removed by moderation never counts.
 
 **Request:**
 ```json
@@ -354,9 +362,11 @@ Confirm a cat photo upload.
 
 ### DELETE `/api/cats/{catId}/photos/{photoId}`
 
-Delete a cat photo.
+Delete a cat photo. Remaining non-removed photos are renumbered.
 
 **Response (204)**
+
+**Errors:** `404` unknown photo, a photo of another cat or user, or a photo removed by moderation (a removed photo cannot be deleted by its owner).
 
 ### PUT `/api/cats/{catId}/photos/reorder`
 
@@ -369,11 +379,13 @@ Reorder cat photos.
 }
 ```
 
+Lists active photos only; a removed photo's id is rejected with `400`.
+
 **Response (200)**
 
 ### GET `/api/cats/{catId}/photos`
 
-List all active photos for a cat.
+List all active photos for a cat. Removed photos are not listed.
 
 **Response (200):** array of `CatPhotoResponse`
 
@@ -633,6 +645,28 @@ Either `conversationId` or `matchId` must be provided (not both).
   "preview": "Hey! How are you..."
 }
 ```
+
+---
+
+## Moderation notices
+
+When an operator acts on an account, the user is told about it. There are four notice kinds: a **warning**, a **suspension**, a **ban** and a **photo removal**. Lifting a suspension or a ban sends no notice. There is no endpoint to read notices: they are delivered by email and push only.
+
+**Email.** Every notice is emailed to the account address with a fixed subject per kind. The body states the action taken, the reason label (for example "Inappropriate content"), the reviewer's reason text, the end instant for a suspension, a reference id (the warning, sanction or removed-photo id) to quote when contesting, and the appeal address. It never names or hints at who reported the user.
+
+**Push.** A push is sent to the user's registered devices with `data.type` `moderation_notice` and `data.kind` one of `WARNING`, `SUSPENSION`, `BAN` or `PHOTO_REMOVED`. The title is the email subject. The body states the action and the reason label and names the appeal address; it never contains the reviewer's free text.
+
+```json
+{
+  "title": "A photo was removed from your Cat Spell profile",
+  "body": "A photo was removed from your profile. Reason: Inappropriate content. Details and how to contest were emailed to you; questions: support@example.com.",
+  "data": {"type": "moderation_notice", "kind": "PHOTO_REMOVED"}
+}
+```
+
+**Delivery.** Notices are best effort: they are sent after the action is saved, a failed email or push is logged and not retried, and a delivery failure never undoes the action. Notices are sent even to suspended or banned accounts (device tokens are kept for this reason).
+
+**Appeals.** There is no in-app appeal endpoint; users contest an action by emailing the appeal address named in the notice.
 
 ---
 

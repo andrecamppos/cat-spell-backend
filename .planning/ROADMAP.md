@@ -75,7 +75,7 @@ _Full phase details: `.planning/milestones/v2.2-ROADMAP.md`_
 
 - [x] **Phase 19: Admin Identity & Audit** - Separate admin accounts with TOTP login, short-lived rotating sessions, an append-only audit log, and the shared admin token retired (completed 2026-12-11)
 - [x] **Phase 20: Sanction Enforcement** - Suspended and banned users are locked out of login, live sessions, discovery, matches, chat and push (completed 2026-12-12)
-- [ ] **Phase 21: Admin Actions & User Notices** - Admins suspend, ban, lift, warn and remove photos with a reason, and affected users are told why
+- [x] **Phase 21: Admin Actions & User Notices** - Admins suspend, ban, lift, warn and remove photos with a reason, and affected users are told why (completed 2026-12-13)
 - [ ] **Phase 22: Reports Triage** - Reports become a claimable, filterable queue grouped by reported user, including reports on a specific photo
 - [ ] **Phase 23: Photo Review Queue** - Photos stay visible on upload and are reviewed afterward by admins, reported photos first
 
@@ -185,6 +185,12 @@ Plans:
   5. Notices send asynchronously after commit: a failing email or push never rolls back the sanction or the removal.
 
 **Plans**: TBD
+- [x] 21-01-PLAN.md
+- [x] 21-02-PLAN.md
+- [x] 21-03-PLAN.md
+- [x] 21-04-PLAN.md
+- [x] 21-05-PLAN.md
+- [x] 21-06-PLAN.md
 
 ### Phase 22: Reports Triage
 
@@ -239,7 +245,7 @@ Phases execute in numeric order: 19 → 20 → 21 → 22 → 23
 | 18. Address tech debt: post-block redelivery + waitlist review warnings | v2.2 | 12/12 | ✅ Complete | 2026-10-05 |
 | 19. Admin Identity & Audit | v2.3 | 16/16 | Complete    | 2026-12-11 |
 | 20. Sanction Enforcement | v2.3 | 13/13 | Complete    | 2026-12-12 |
-| 21. Admin Actions & User Notices | v2.3 | 0/TBD | Not started | - |
+| 21. Admin Actions & User Notices | v2.3 | 6/6 | Complete    | 2026-12-13 |
 | 22. Reports Triage | v2.3 | 0/TBD | Not started | - |
 | 23. Photo Review Queue | v2.3 | 0/TBD | Not started | - |
 

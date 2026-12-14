@@ -16,6 +16,9 @@ import java.util.UUID
  * - Sanctions (Phase 20, D-10): nothing is pushed to or about a restricted (suspended or banned) user. The check runs
  *   before any presence or device lookup; device tokens are never touched, so pushes resume when the sanction ends.
  *   A gate failure propagates to the listener's try/catch, which skips the push (fail closed).
+ * - Moderation notices (Phase 21, D-12): [notifyModerationNotice] is the one deliberate exemption from the restricted-account
+ *   gate. A user who was just suspended or banned must still learn why and how to contest, and the device tokens were kept
+ *   precisely so this can happen. It does not touch match or message suppression.
  */
 @Service
 class PushNotificationService(
@@ -67,6 +70,14 @@ class PushNotificationService(
             collapseKey = conversationId.toString() // D-05/D-06: collapse per conversation
         )
         pushToAllDevices(recipientId, payload)
+    }
+
+    /**
+     * Pushes a moderation notice to every active device of [userId]. Deliberately has NO restricted-account check (D-12): the
+     * notice for a suspension or ban must reach the sanctioned user. Presence is ignored too; a notice is never suppressed.
+     */
+    fun notifyModerationNotice(userId: UUID, payload: PushPayload) {
+        pushToAllDevices(userId, payload)
     }
 
     private fun pushToAllDevices(userId: UUID, payload: PushPayload) {

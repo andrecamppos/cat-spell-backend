@@ -2,19 +2,19 @@
 gsd_state_version: "1.0"
 milestone: v2.3
 milestone_name: Admin Moderation
-current_phase: 21
-current_phase_name: Admin Actions & User Notices
-status: "Phase 20 shipped — PR #23"
-stopped_at: Phase 20 complete, ready to plan Phase 21
-last_updated: "2026-12-12T14:33:38.437Z"
-last_activity: 2026-12-12
-state_head: f3f47fac1d7d29244588784bce1ab53f24fadbe1
+current_phase: 22
+current_phase_name: Reports Triage
+status: "Phase 21 shipped — PR #24"
+stopped_at: Phase 21 complete, ready to plan Phase 22
+last_updated: "2026-12-14T10:53:39.188Z"
+last_activity: 2026-12-14
+state_head: c7cb824bbbea651557598ad043949b96d01df7be
 progress:
   total_phases: 5
-  completed_phases: 2
-  total_plans: 29
-  completed_plans: 29
-  percent: 9
+  completed_phases: 3
+  total_plans: 35
+  completed_plans: 35
+  percent: 13
 ---
 
 # Project State
@@ -24,16 +24,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 
 **Core value:** Cat-preferred discovery — cat cards for cat owners, human cards for cat lovers without cats.
-**Current focus:** Phase 20 — Sanction Enforcement
+**Current focus:** Phase 21 — Admin Actions & User Notices
 
 ## Current Position
 
-Phase: 21 — Admin Actions & User Notices
+Phase: 22 — Reports Triage
 Plan: Not started
-Status: Phase 20 shipped — PR #23
-Last activity: 2026-12-12
+Status: Phase 21 shipped — PR #24
+Last activity: 2026-12-14
 
-Progress: [█░░░░░░░░░] 9%
+Progress: [█░░░░░░░░░] 13%
 
 ## Milestone History
 
@@ -79,6 +79,12 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 20 P11 | 9 min | 3 tasks | 8 files |
 | Phase 20 P12 | 25 min | 2 tasks | 5 files |
 | Phase 20 P13 | 5 min | 2 tasks | 4 files |
+| Phase 21 P01 | 28 min | 3 tasks | 14 files |
+| Phase 21 P02 | 31 min | 3 tasks | 16 files |
+| Phase 21 P03 | 47 min | 3 tasks | 10 files |
+| Phase 21 P04 | 36 min | 3 tasks | 16 files |
+| Phase 21 P05 | 29 min | 3 tasks | 19 files |
+| Phase 21 P06 | 24 min | 3 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -133,6 +139,16 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 20]: 20-11: banned_emails rows owned per sanction (key = email_hash + source_sanction_id, isDenied by hash existence); V28 also ships uq_user_sanctions_open_ban
 - [Phase 20]: 20-12: ban() serialized per user by users-row FOR NO KEY UPDATE lock plus V28 index backstop (not catch-the-violation); suspend and lift unlocked
 - [Phase 20]: 20-13: register docs and 403 untouched (D-06, WR-04 accepted); API.md gets one email-change bullet instead of new route sections
+- [Phase 21]: V29 carries the whole Phase 21 schema (warnings plus photo removal columns and partial PENDING indexes) so the phase needs one migration
+- [Phase 21]: Warnings are append-only history and never change access or escalate (D-06, D-07)
+- [Phase 21]: 21-02: notice delivery is best effort (@Async AFTER_COMMIT, no outbox or retry); push carries reason label and appeal address only, email carries the escaped free text; notifyModerationNotice is the single exemption from the restricted-account push gate
+- [Phase 21]: Plan 21-03: sanction actions take the per-user row lock first; no-op ban/lift and rejected actions return or throw before the audit write and notice publish (D-04, A2, A3)
+- [Phase 21]: Photo removal rules live in one transition(): REMOVED is a 200 no-op, non-ACTIVE is 409 PHOTO_NOT_ACTIVE, ACTIVE is soft-removed with quarantine PENDING; audit and notice only from the wrapper
+- [Phase 21]: Photo status and quarantine values are PhotoStatus and QuarantineState constants next to UserPhoto; removal never renumbers display_order or touches storage
+- [Phase 21]: Quarantine copies every key before deleting any public key and tolerates only a NoSuchKey source answer; a missing quarantine bucket keeps public objects and the row PENDING
+- [Phase 21]: Sweeper takes the oldest 50 PENDING rows per photo type per run after a 120 s grace; permanently failing rows are retried first (documented limit)
+- [Phase 21]: Retention and illegal-content handling of quarantined originals is an open owner decision, documented in CONFIGURATION.md
+- [Phase 21]: 21-06: owner delete of a REMOVED photo answers 404 before any storage or row change and renumbering skips REMOVED rows; no read path needed a fix, the hidden-everywhere matrix with positive controls guards them
 
 ### Pending Todos
 
@@ -164,8 +180,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-12T00:52:09.122Z
-Stopped at: Phase 20 complete, ready to plan Phase 21
+Last session: 2026-12-13T18:32:49.326Z
+Stopped at: Phase 21 complete, ready to plan Phase 22
 Resume file: None
 
 ---

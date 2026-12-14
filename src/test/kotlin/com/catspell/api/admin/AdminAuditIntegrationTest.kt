@@ -126,6 +126,17 @@ class AdminAuditIntegrationTest : BaseIntegrationTest() {
         return id
     }
 
+    /** Seeds one users row supplying every NOT NULL column (the create-drop test schema has no DB defaults). */
+    private fun seedUser(email: String): UUID {
+        val id = UUID.randomUUID()
+        val now = Timestamp.from(Instant.now().truncatedTo(ChronoUnit.SECONDS))
+        jdbcTemplate.update(
+            "INSERT INTO users (id, email, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            id, email, "hash", now, now
+        )
+        return id
+    }
+
     // ---- the coverage table ----
 
     /** A prepared call: where to send it, its body without a reason, the target it should name and a state probe. */
@@ -193,6 +204,51 @@ class AdminAuditIntegrationTest : BaseIntegrationTest() {
         Entry("POST", "/api/admin/admins/{id}/unlock", AdminAuditAction.ADMIN_UNLOCKED, "ADMIN", 200) {
             val id = newTarget("unlock")
             Prepared("/api/admin/admins/$id/unlock", emptyMap(), id.toString(), adminState(id))
+        },
+        Entry("POST", "/api/admin/users/{id}/warn", AdminAuditAction.USER_WARNED, "USER", 200) {
+            val id = seedUser("warn-target-${++sequence}@example.com")
+            Prepared("/api/admin/users/$id/warn", mapOf("reasonCode" to "SPAM"), id.toString()) {
+                "user_warnings=${count("user_warnings")}"
+            }
+        },
+        Entry("POST", "/api/admin/users/{id}/suspend", AdminAuditAction.USER_SUSPENDED, "USER", 200) {
+            val id = seedUser("suspend-target-${++sequence}@example.com")
+            Prepared("/api/admin/users/$id/suspend", mapOf("reasonCode" to "SPAM", "durationDays" to 3), id.toString()) {
+                "suspensions=${count("user_sanctions WHERE type = 'SUSPENSION'")}"
+            }
+        },
+        Entry("POST", "/api/admin/users/{id}/ban", AdminAuditAction.USER_BANNED, "USER", 200) {
+            val id = seedUser("ban-target-${++sequence}@example.com")
+            Prepared("/api/admin/users/$id/ban", mapOf("reasonCode" to "SPAM"), id.toString()) {
+                "bans=${count("user_sanctions WHERE type = 'BAN'")}"
+            }
+        },
+        Entry("POST", "/api/admin/users/{id}/lift", AdminAuditAction.SANCTIONS_LIFTED, "USER", 200) {
+            // A lift with nothing open is a silent no-op by design (D-04), so seed one open suspension for it to lift.
+            val id = seedUser("lift-target-${++sequence}@example.com")
+            val now = support.clock.instant()
+            jdbcTemplate.update(
+                "INSERT INTO user_sanctions (id, user_id, type, reason_code, starts_at, ends_at, created_by_admin_id) " +
+                    "VALUES (?, ?, 'SUSPENSION', 'SPAM', ?, ?, ?)",
+                UUID.randomUUID(), id, Timestamp.from(now), Timestamp.from(now.plus(Duration.ofDays(1))), acting.admin.id
+            )
+            Prepared("/api/admin/users/$id/lift", emptyMap(), id.toString()) {
+                "open=${count("user_sanctions WHERE user_id = '$id' AND lifted_at IS NULL")}"
+            }
+        },
+        Entry("POST", "/api/admin/photos/{type}/{photoId}/remove", AdminAuditAction.PHOTO_REMOVED, "USER_PHOTO", 200) {
+            val owner = seedUser("photo-owner-${++sequence}@example.com")
+            val photoId = UUID.randomUUID()
+            val now = Timestamp.from(Instant.now().truncatedTo(ChronoUnit.SECONDS))
+            // Every NOT NULL column is supplied: the create-drop test schema has no DB defaults.
+            jdbcTemplate.update(
+                "INSERT INTO user_photos (id, user_id, s3_key, display_order, content_type, file_size_bytes, status, created_at) " +
+                    "VALUES (?, ?, ?, 0, 'image/jpeg', 1024, 'ACTIVE', ?)",
+                photoId, owner, "photos/$owner/$photoId.jpg", now
+            )
+            Prepared("/api/admin/photos/user/$photoId/remove", mapOf("reasonCode" to "INAPPROPRIATE_CONTENT"), photoId.toString()) {
+                "removed=${count("user_photos WHERE id = '$photoId' AND status = 'REMOVED'")}"
+            }
         }
     )
 

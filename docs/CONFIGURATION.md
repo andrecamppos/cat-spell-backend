@@ -20,6 +20,7 @@ cp .env.example .env
 | `S3_ENDPOINT` | Yes | `http://localhost:9002` | S3-compatible endpoint URL |
 | `S3_REGION` | Yes | `us-east-1` | S3 region |
 | `S3_BUCKET` | Yes | `catspell-photos` | S3 bucket name for photos |
+| `S3_QUARANTINE_BUCKET` | No | `catspell-quarantine` | Private bucket holding the objects of removed photos; must differ from `S3_BUCKET` and be non-blank, or startup fails (`storage.s3.quarantine-bucket`). See [Photo quarantine](#photo-quarantine) |
 | `S3_ACCESS_KEY` | Yes | `catspell` | S3 access key |
 | `S3_SECRET_KEY` | Yes | `catspell123` | S3 secret key |
 | `EMAIL_ENABLED` | No | `false` | `true` sends real email through Resend; `false` uses the no-op logging sender (`email.enabled`) |
@@ -39,6 +40,8 @@ cp .env.example .env
 | `SANCTION_GATE_TTL_SECONDS` | No | `60` | How long a cached account-restriction lookup is trusted, in seconds (`app.sanction.gate-ttl-seconds`). See [Account Sanctions](#account-sanctions) |
 | `SANCTION_GATE_MAX_SIZE` | No | `100000` | Maximum number of accounts held in the restriction cache (`app.sanction.gate-max-size`). See [Account Sanctions](#account-sanctions) |
 | `PHOTO_MEDIUM_BACKFILL_ENABLED` | No | `false` | When `true`, generates the 800px card rendition for existing photos that lack one, once at startup (`app.photos.medium-backfill.enabled`). See [Photo medium rendition backfill](#photo-medium-rendition-backfill) |
+| `PHOTO_QUARANTINE_SWEEP_INTERVAL_MS` | No | `300000` | Delay between runs of the sweeper that finishes interrupted photo quarantines (`app.photos.quarantine-sweep-interval-ms`). See [Photo quarantine](#photo-quarantine) |
+| `MODERATION_APPEAL_EMAIL` | Yes | none | Support address every moderation notice tells the user to write to when contesting a decision (`app.moderation.appeal-email`). No default: startup fails when it is blank or not an email address. See [Moderation notices](#moderation-notices) |
 | `ADMIN_JWT_SECRET` | Yes | none | Base64 text of at least 64 bytes that signs operator tokens (`app.admin.jwt-secret`). Must differ from `JWT_SECRET`. No default: startup fails if it is blank, weak or equal to `JWT_SECRET`. See [Generating admin secrets](#generating-admin-secrets) |
 | `ADMIN_TOTP_ENCRYPTION_KEY` | Yes | none | Base64 text of exactly 32 bytes, the AES-256-GCM key that protects authenticator secrets at rest (`app.admin.totp-encryption-key`). No default: startup fails if it is blank or not 32 bytes. Losing or rotating it invalidates every enrolled authenticator |
 | `ADMIN_ALLOWED_ORIGINS` | No | blank | Exact browser origins the operator panel may call `/api/admin` from, comma-separated (`app.admin.allowed-origins`). Blank denies every browser origin; a wildcard fails startup. See [CORS](#cors-for-the-operator-panel) |
@@ -47,7 +50,7 @@ cp .env.example .env
 | `ADMIN_RECOVERY_TOTP_EMAIL` | No | blank | Email of the admin whose authenticator is reset at startup, together with `ADMIN_RECOVERY_REQUEST_ID` (`app.admin.recovery-totp-email`). See [TOTP recovery](#totp-recovery) |
 | `ADMIN_RECOVERY_REQUEST_ID` | No | blank | One-shot identifier of a recovery request, at most 128 characters; a reset applies once per id (`app.admin.recovery-request-id`). Allowed characters `A-Z a-z 0-9 . _ : -`. Use a new id for every recovery |
 
-Except the two admin secrets, all variables have development defaults. For production, **`JWT_SECRET`**, **`DATABASE_PASSWORD`**, **`S3_ACCESS_KEY`**, and **`S3_SECRET_KEY`** must be overridden with secure values, and **`ADMIN_JWT_SECRET`** and **`ADMIN_TOTP_ENCRYPTION_KEY`** must be set: they have no default and the application does not start without them.
+Except the two admin secrets and `MODERATION_APPEAL_EMAIL`, all variables have development defaults. For production, **`JWT_SECRET`**, **`DATABASE_PASSWORD`**, **`S3_ACCESS_KEY`**, and **`S3_SECRET_KEY`** must be overridden with secure values, and **`ADMIN_JWT_SECRET`**, **`ADMIN_TOTP_ENCRYPTION_KEY`** and **`MODERATION_APPEAL_EMAIL`** must be set: they have no default and the application does not start without them.
 
 ### Generating a JWT Secret
 
@@ -123,6 +126,7 @@ storage:
     endpoint: ${S3_ENDPOINT:http://localhost:9002}
     region: ${S3_REGION:us-east-1}
     bucket: ${S3_BUCKET:catspell-photos}
+    quarantine-bucket: ${S3_QUARANTINE_BUCKET:catspell-quarantine}
     access-key: ${S3_ACCESS_KEY:catspell}
     secret-key: ${S3_SECRET_KEY:catspell123}
 ```
@@ -200,8 +204,51 @@ app:
 - **Bans and the denylist.** A ban records the normalized email address on a hashed denylist (SHA-256 of the normalized address, never the address itself). The denylist row survives deletion of the account, so a banned person cannot register again, under any spelling of the address, by deleting the account first. Each ban owns its own denylist row, so lifting a ban releases only the mailboxes that ban recorded; two accounts whose addresses normalize to the same mailbox keep it denied until the last of their bans is lifted. The denylist applies to registration and to email change (both requesting and confirming), so a banned mailbox cannot be attached to another account.
 - **One open ban per account.** An account has at most one open ban, enforced by a partial unique index in the database and by serializing concurrent ban calls on the account row. Banning an already banned account returns the existing ban and does not write, revoke tokens, end matches, record the mailbox or notify a second time, even when two calls race.
 - **Device tokens are kept.** A sanction never deletes or changes push device tokens. Message and match pushes involving a sanctioned account are suppressed instead, so the tokens remain available when the sanction ends.
-- **Who applies sanctions.** Operators apply and lift sanctions through the admin panel in a later phase. This release enforces sanctions only; it adds no endpoint that applies or lifts one.
+- **Who applies sanctions.** Operators suspend (1 to 365 days), ban and lift through `/api/admin/users/{id}/suspend`, `/api/admin/users/{id}/ban` and `/api/admin/users/{id}/lift`, each with a mandatory reason of at most 1000 characters and each audited in the same transaction. A repeat ban of an already banned account and a lift with nothing open change nothing and write no audit row; suspending a banned account is refused with `409` `USER_ALREADY_BANNED`; a second suspension of a suspended account stacks as another open suspension. A lift lifts every open sanction of the account at once.
 - **No user logout route.** No user logout endpoint exists today, so no path is exempt from the restriction and the device-unregister route is gated too (D-01). The exemption list is the named constant `SANCTION_EXEMPT_PATH_PREFIXES`, which is empty; it is the single place to change if a logout route is added.
+
+### Photo removal
+
+- **Route.** Operators remove a photo through `POST /api/admin/photos/{type}/{photoId}/remove`, where `type` is `user` or `cat` (lowercase, case-sensitive), with a mandatory reason code and a reason of at most 1000 characters. The call is audited as `PHOTO_REMOVED` in the same transaction.
+- **Soft removal.** The photo row stays with status `REMOVED` and keeps who removed it, when and why; nothing is deleted. The stored objects are queued for quarantine (`quarantine_state` `PENDING`) and moved after the request commits.
+- **Positions are not renumbered.** The other photos of the gallery keep their stored display positions, so removing the middle photo of three leaves positions 0 and 2.
+- **Only ACTIVE photos.** A photo that is not active (an upload still `PENDING`) is refused with `409` `PHOTO_NOT_ACTIVE`. Removing a photo that is already removed changes nothing and writes no audit row.
+- **The owner is notified.** The photo's owner (for a cat photo, the cat's owner) receives a notice after commit, including when the account is suspended or banned.
+
+### Photo quarantine
+
+```yaml
+storage:
+  s3:
+    quarantine-bucket: ${S3_QUARANTINE_BUCKET:catspell-quarantine}
+app:
+  photos:
+    quarantine-sweep-interval-ms: ${PHOTO_QUARANTINE_SWEEP_INTERVAL_MS:300000}
+```
+
+A removed photo must stop being reachable through its public URL while the evidence is kept. The quarantine moves the photo's objects (original, thumbnail and medium rendition, every key the row has) into a separate private bucket.
+
+- **What happens on removal.** The request soft-removes the photo and audits it (see [Photo removal](#photo-removal)). After that transaction commits, a background task copies every key into the quarantine bucket under the same key, deletes the public keys only after all copies succeeded, and finally sets `quarantine_state` to `DONE`. The request thread never touches storage, and a storage outage never fails the removal. The row and its key columns stay in the database.
+- **The bucket must stay private.** The application creates the quarantine bucket at startup with a plain create request: it never sets a bucket policy or an ACL on it. Keep Block Public Access (or the equivalent of your storage) enabled for this bucket and use storage credentials that are not shared with any client application. The name must differ from `S3_BUCKET`; a blank value, or the same name, stops startup. Quarantined objects are never served, presigned or listed by any endpoint.
+- **The sweeper.** Every `PHOTO_QUARANTINE_SWEEP_INTERVAL_MS` (default 5 minutes) a scheduled job retries rows still `PENDING` that were removed more than 120 seconds ago, in batches of 50 per photo type (user and cat), oldest removal first. It completes partial states (some keys already copied, or already deleted), is idempotent and safe on several instances, and logs the photo type and id only, never a storage key, a reason or an exception message. A key that exists in neither bucket (data lost earlier) is logged by photo id and the row still finishes `DONE`, because leaving it `PENDING` would retry forever and preserve nothing.
+- **Finding stuck rows.** `SELECT id, removed_at FROM user_photos WHERE quarantine_state = 'PENDING' ORDER BY removed_at` (and the same on `cat_photos`). A row older than the grace period that stays `PENDING` means the quarantine bucket is missing or unreachable, or the credentials lack permission: the public objects are still in place and nothing was lost. Fix the storage problem; the next sweep finishes the row. Rows that keep failing are retried first on every run, so resolve them promptly. There is no health check for the quarantine bucket; repeated `Photo quarantine retry failed` warnings are the signal.
+- **Deleting a cat profile.** Deleting a cat removes all its photo rows and public objects. REMOVED photos of that cat still `PENDING` are quarantined first. If any of them cannot be quarantined (for example storage is down) the deletion is rejected with 409 and nothing is deleted, so the evidence is never lost with the cascade; retry once storage is back.
+- **Open decision for the owner (not decided in this phase).** Quarantined originals are kept indefinitely and are readable only with the application's storage credentials. There is no retention period, no purge job, and no legal-hold or illegal-content (for example child-safety) reporting procedure. The retention and reporting policy must be decided before launch.
+
+### Moderation notices
+
+When an admin warns a user, suspends them, bans them or removes one of their photos, the user is told. Lifting a sanction sends no notice.
+
+```yaml
+app:
+  moderation:
+    appeal-email: ${MODERATION_APPEAL_EMAIL:}   # no default; startup fails when blank or not an email address
+```
+
+- **Channels.** The user receives an email at their account address and a push notification on every active device. A suspended or banned user still receives the push; match and message pushes to them stay suppressed.
+- **Content.** The email states the action, the reason label, the admin's free-text reason and a reference id, and asks the user to write to `MODERATION_APPEAL_EMAIL` quoting it. The push carries only the reason label and the appeal address, never the free text, because it can show on a lock screen. The reporter is never named and no notice mentions a report.
+- **Delivery.** Notices are sent asynchronously after the action commits. Delivery is best effort with no retry and no outbox: a failed email or push is lost and logged by notice kind only, and never rolls back or fails the action. One channel failing does not skip the other.
+- **Appeal address.** There is no appeal form or link in this release; the address is the only way to contest a decision. Set it to a mailbox someone reads.
 
 ### Admin Identity and Sessions
 
@@ -329,6 +376,11 @@ Every admin action that matters writes one row to `admin_audit_log` in the same 
 | `ADMIN_UNLOCKED` | An admin cleared another admin's lockout |
 | `INVITE_ISSUED` | An operator issued an invite code (`target_type` `INVITE`) |
 | `WAITLIST_CONVERTED` | An operator converted a waitlist entry into an emailed invite (`target_type` `WAITLIST_ENTRY`) |
+| `USER_WARNED` | An admin warned a user (`target_type` `USER`); `details` names the warning id and reason code. A warning changes no access |
+| `USER_SUSPENDED` | An admin suspended a user (`target_type` `USER`); `details` names the sanction id, reason code, duration in days and end instant |
+| `USER_BANNED` | An admin banned a user (`target_type` `USER`); `details` names the sanction id and reason code. A repeat ban of an already banned user writes no row |
+| `SANCTIONS_LIFTED` | An admin lifted every open sanction of a user (`target_type` `USER`); `reason` is the lift reason and `details` counts the lifted sanctions. A lift with nothing open writes no row |
+| `PHOTO_REMOVED` | An admin removed a photo (`target_type` `USER_PHOTO` or `CAT_PHOTO`, `target_id` the photo id); `details` names the owner user id and reason code. Removing an already removed photo writes no row |
 
 A rejected business action (a `409`, a validation `400`) rolls back and writes no row. A sign-in step that cannot name an account (an unparseable or expired challenge) writes no row either.
 

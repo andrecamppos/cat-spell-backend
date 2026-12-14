@@ -4,6 +4,7 @@ import com.catspell.api.cat.model.*
 import com.catspell.api.common.exception.CatPhotoLimitExceededException
 import com.catspell.api.common.exception.InvalidPhotoTypeException
 import com.catspell.api.common.exception.ResourceNotFoundException
+import com.catspell.api.profile.model.PhotoStatus
 import com.catspell.api.profile.service.PhotoRenditions
 import com.catspell.api.profile.service.StorageService
 import net.coobird.thumbnailator.Thumbnails
@@ -130,15 +131,24 @@ class CatPhotoService(
     fun deletePhoto(userId: UUID, catId: UUID, photoId: UUID) {
         verifyCatOwnership(userId, catId)
 
-        val photo = catPhotoRepository.findByIdAndCatProfileId(photoId, catId)
+        // Row lock: a moderator removal in flight commits first, so the REMOVED check below cannot miss it.
+        val photo = catPhotoRepository.findByIdAndCatProfileIdForUpdate(photoId, catId)
             ?: throw ResourceNotFoundException("Cat photo not found")
+
+        // A photo removed by moderation is evidence: to its owner it is indistinguishable from an absent one, and no
+        // storage object or row is touched (D-13).
+        if (photo.status == PhotoStatus.REMOVED) {
+            throw ResourceNotFoundException("Cat photo not found")
+        }
 
         storageService.deleteObject(photo.s3Key)
         photo.thumbnailS3Key?.let { storageService.deleteObject(it) }
         photo.mediumS3Key?.let { storageService.deleteObject(it) }
         catPhotoRepository.delete(photo)
 
+        // REMOVED rows keep their stored display_order (D-16); only the rows the owner can still see are renumbered.
         val remaining = catPhotoRepository.findByCatProfileIdOrderByDisplayOrderAsc(catId)
+            .filter { it.status != PhotoStatus.REMOVED }
         remaining.forEachIndexed { index, p -> p.displayOrder = index }
         catPhotoRepository.saveAll(remaining)
     }
