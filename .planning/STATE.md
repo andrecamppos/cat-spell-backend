@@ -5,16 +5,16 @@ milestone_name: Admin Moderation
 current_phase: 22
 current_phase_name: Reports Triage
 status: "Phase 21 shipped — PR #24"
-stopped_at: Phase 21 complete, ready to plan Phase 22
-last_updated: "2026-12-14T10:53:39.188Z"
+stopped_at: Phase 22 context gathered
+last_updated: "2026-12-14T11:07:34.664Z"
 last_activity: 2026-12-14
-state_head: c7cb824bbbea651557598ad043949b96d01df7be
+state_head: abc4d4040d67e5aec12e823fcf6e47f4c9291ddc
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 35
   completed_plans: 35
-  percent: 13
+  percent: 60
 ---
 
 # Project State
@@ -33,7 +33,7 @@ Plan: Not started
 Status: Phase 21 shipped — PR #24
 Last activity: 2026-12-14
 
-Progress: [█░░░░░░░░░] 13%
+Progress: [██████░░░░] 60%
 
 ## Milestone History
 
@@ -180,9 +180,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-13T18:32:49.326Z
-Stopped at: Phase 21 complete, ready to plan Phase 22
-Resume file: None
+Last session: 2026-12-14T11:07:34.060Z
+Stopped at: Phase 22 context gathered
+Resume file: .planning/phases/22-reports-triage/22-CONTEXT.md
 
 ---
 *Last updated: 2026-12-10 after v2.3 roadmap creation*
