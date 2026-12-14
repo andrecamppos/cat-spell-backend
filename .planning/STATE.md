@@ -4,12 +4,11 @@ milestone: v2.3
 milestone_name: Admin Moderation
 current_phase: 22
 current_phase_name: Reports Triage
-status: planning
+status: "Phase 21 shipped — PR #24"
 stopped_at: Phase 21 complete, ready to plan Phase 22
-last_updated: "2026-12-14T10:51:49.818Z"
+last_updated: "2026-12-14T10:53:39.188Z"
 last_activity: 2026-12-14
-last_activity_desc: Phase 21 complete, transitioned to Phase 22
-state_head: 22ccb580289f567a423a590e779f867f4e4c65bb
+state_head: c7cb824bbbea651557598ad043949b96d01df7be
 progress:
   total_phases: 5
   completed_phases: 3
@@ -31,8 +30,8 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 
 Phase: 22 — Reports Triage
 Plan: Not started
-Status: Ready to plan
-Last activity: 2026-12-14 — Phase 21 complete, transitioned to Phase 22
+Status: Phase 21 shipped — PR #24
+Last activity: 2026-12-14
 
 Progress: [█░░░░░░░░░] 13%
 
