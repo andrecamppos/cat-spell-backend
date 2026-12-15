@@ -25,7 +25,6 @@ class ReportEmailRenderer {
                 <p>A new user report has been filed.</p>
                 <ul>
                   <li><strong>Report ID:</strong> ${event.reportId}</li>
-                  <li><strong>Reporter ID:</strong> ${event.reporterId}</li>
                   <li><strong>Reported ID:</strong> ${event.reportedId}</li>
                   <li><strong>Category:</strong> ${event.category}</li>$htmlPhotoLine
                   <li><strong>Filed at:</strong> ${event.createdAt}</li>
@@ -40,7 +39,6 @@ class ReportEmailRenderer {
             A new user report has been filed.
 
             Report ID:  ${event.reportId}
-            Reporter ID: ${event.reporterId}
             Reported ID: ${event.reportedId}
             Category:    ${event.category}$textPhotoLine
             Filed at:    ${event.createdAt}

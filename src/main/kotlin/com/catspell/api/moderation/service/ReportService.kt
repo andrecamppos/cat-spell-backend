@@ -114,7 +114,7 @@ class ReportService(
         if (alsoBlock) blockService.block(reporterId, reportedId)
 
         eventPublisher.publishEvent(
-            ReportCreatedEvent(saved.id!!, reporterId, reportedId, category.name, details, saved.createdAt, photoType, photoId)
+            ReportCreatedEvent(saved.id!!, reportedId, category.name, details, saved.createdAt, photoType, photoId)
         )
 
         return saved.id!!

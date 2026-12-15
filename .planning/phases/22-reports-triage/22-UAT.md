@@ -34,7 +34,9 @@ blocked: 0
 ## Gaps
 - gap_id: G-22-1
   truth: "Either drop reporterId from ReportEmailRenderer and ReportCreatedEvent, or record the decision explicitly against D-14/RPT-03"
-  status: failed
+  status: resolved
+  resolved_by: "fast-fix 2026-12-15 (reporterId removed from ReportCreatedEvent and email)"
+  resolved_at: 2026-12-15
   reason: "User reported: drop reportedID (interpreted as reporterId)"
   severity: major
   test: 1

@@ -14,11 +14,9 @@ class PhotoReportEmailRendererTest {
 
     private val renderer = ReportEmailRenderer()
     private val photoId = UUID.fromString("11111111-2222-3333-4444-555555555555")
-    private val reporterId = UUID.fromString("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
 
     private fun event(photoType: String?, photoId: UUID?) = ReportCreatedEvent(
         reportId = UUID.randomUUID(),
-        reporterId = reporterId,
         reportedId = UUID.randomUUID(),
         category = "SPAM",
         details = "bad photo",
@@ -35,8 +33,8 @@ class PhotoReportEmailRendererTest {
         assertTrue(message.textBody.lines().contains("Photo:       CAT $photoId"))
         assertTrue(message.htmlBody.lines().contains("      <li><strong>Photo:</strong> CAT $photoId</li>"))
         assertEquals("New user report: SPAM", message.subject)
-        assertTrue(message.htmlBody.contains("<strong>Reporter ID:</strong> $reporterId"))
-        assertTrue(message.textBody.contains("Reporter ID: $reporterId"))
+        assertFalse(message.htmlBody.contains("Reporter"))
+        assertFalse(message.textBody.contains("Reporter"))
     }
 
     @Test
@@ -46,7 +44,7 @@ class PhotoReportEmailRendererTest {
         assertFalse(message.htmlBody.contains("Photo"))
         assertFalse(message.textBody.contains("Photo"))
         assertEquals("New user report: SPAM", message.subject)
-        assertTrue(message.textBody.contains("Reporter ID: $reporterId"))
+        assertFalse(message.textBody.contains("Reporter"))
     }
 
     @Test

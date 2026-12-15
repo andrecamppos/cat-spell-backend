@@ -10,7 +10,6 @@ import java.util.UUID
  */
 data class ReportCreatedEvent(
     val reportId: UUID,
-    val reporterId: UUID,
     val reportedId: UUID,
     val category: String,
     val details: String,
