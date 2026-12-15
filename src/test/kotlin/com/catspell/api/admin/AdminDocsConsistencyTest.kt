@@ -142,10 +142,39 @@ class AdminDocsConsistencyTest {
             "ResetAdminPasswordRequest", "AdminActionRequest", "AuditPage", "AuditEntryResponse",
             "ConvertWaitlistRequest", "WarnUserRequest", "WarnUserResponse", "SuspendUserRequest", "SuspendUserResponse",
             "BanUserRequest", "BanUserResponse", "LiftSanctionRequest", "LiftSanctionResponse",
-            "RemovePhotoRequest", "RemovePhotoResponse"
+            "RemovePhotoRequest", "RemovePhotoResponse",
+            "ReportActionRequest", "ReportStateResponse", "ReportGroupResponse", "ReportGroupPage",
+            "ReportDetailResponse", "ReportDetailPage", "ResolveReportRequest", "ResolveReportResponse",
+            "BulkResolveReportsRequest", "BulkResolveReportsResponse", "RevealReporterResponse", "RevealedReporter",
+            "ReportStatus", "ReportOutcome", "PhotoReportRequest"
         )
         val missing = expected.filter { name -> openApi.keys.none { it.startsWith("components.schemas.$name.") } }
         assertTrue(missing.isEmpty()) { "components.schemas lacks: $missing" }
+    }
+
+    @Test
+    fun `the audit action filter lists every audit action`() {
+        val actionIndex = openApi.entries
+            .firstNotNullOfOrNull { Regex("""^paths\./api/admin/audit\.get\.parameters\[(\d+)]\.name$""").find(it.key)?.takeIf { _ -> it.value == "action" } }
+            ?.groupValues?.get(1)
+        assertTrue(actionIndex != null) { "the audit list has no `action` parameter" }
+        val enumKey = Regex("""^paths\./api/admin/audit\.get\.parameters\[$actionIndex]\.schema\.enum\[\d+]$""")
+        val documented = openApi.entries.filter { enumKey.matches(it.key) }.map { it.value }.toSet()
+        val known = AdminAuditAction.entries.map { it.name }.toSet()
+        assertTrue((known - documented).isEmpty()) { "the audit list `action` parameter lacks: ${known - documented}" }
+        assertTrue((documented - known).isEmpty()) { "the audit list `action` parameter names unknown actions: ${documented - known}" }
+    }
+
+    @Test
+    fun `the warn suspend and ban requests define the optional reportId link`() {
+        listOf("WarnUserRequest", "SuspendUserRequest", "BanUserRequest").forEach { schema ->
+            assertTrue("components.schemas.$schema.properties.reportId.type" in openApi) {
+                "$schema has no reportId property"
+            }
+            assertFalse(openApi.keys.any { it.startsWith("components.schemas.$schema.required") && openApi[it] == "reportId" }) {
+                "$schema must not require reportId"
+            }
+        }
     }
 
     private companion object {
@@ -171,7 +200,16 @@ class AdminDocsConsistencyTest {
             "post" to "/api/admin/users/{id}/ban",
             "post" to "/api/admin/users/{id}/lift",
             "post" to "/api/admin/photos/{type}/{photoId}/remove",
-            "get" to "/api/admin/audit"
+            "get" to "/api/admin/audit",
+            "get" to "/api/admin/reports/groups",
+            "get" to "/api/admin/reports/groups/{reportedUserId}",
+            "post" to "/api/admin/reports/{id}/claim",
+            "post" to "/api/admin/reports/{id}/release",
+            "post" to "/api/admin/reports/{id}/takeover",
+            "post" to "/api/admin/reports/{id}/resolve",
+            "post" to "/api/admin/reports/{id}/dismiss",
+            "post" to "/api/admin/reports/bulk-resolve",
+            "post" to "/api/admin/reports/{id}/reveal-reporter"
         )
     }
 }

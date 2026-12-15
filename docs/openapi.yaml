@@ -65,6 +65,9 @@ info:
       each other. A fresh mutual like reactivates an ended match.
     - **Report** (`POST /api/reports`) records a report for operator review and can
       block the reported user in the same request (`alsoBlock: true`).
+    - **Photo report** (`POST /api/reports/photos`) reports one ACTIVE user or cat
+      photo. The reported user is the photo's owner, derived on the server. It lands
+      in the same operator queue and shares the per-reporter limit.
 
     ## Waitlist
     A public, double opt-in waitlist for the landing page. `POST /api/waitlist`
@@ -1377,6 +1380,53 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
 
+  /api/reports/photos:
+    post:
+      operationId: reportPhoto
+      tags: [Moderation]
+      summary: Report a user or cat photo
+      description: |
+        Reports one photo. `photoType` is `user` or `cat` (lowercase). The reported
+        user is the photo's owner (for a cat photo, the cat's owner), derived on the
+        server; the request has no reported-user field. Only an `ACTIVE` photo can be
+        reported: a missing, pending, `REMOVED` or wrong-type photo, and a photo whose
+        owner has blocked you or is otherwise hidden from you, all answer the same
+        `404`. Reporting your own photo is `400`. Every report is stored; duplicates
+        are not merged. Shares the per-reporter limit with `POST /api/reports` (default
+        5 per hour). The report enters the operator queue as OPEN, grouped under the
+        owner. Removing the photo later does not resolve the report.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PhotoReportRequest'
+      responses:
+        '201':
+          description: Report recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportResponse'
+        '400':
+          description: Validation failed, unknown photo type or category, or attempt to report your own photo
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '404':
+          description: Photo not found (also for a REMOVED, pending or hidden photo; the answer is identical)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '429':
+          description: Per-reporter report limit exceeded, shared with user reports (no `Retry-After` header)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
   # ─── Waitlist (public) ───────────────────────────────────────────────
   /api/waitlist:
     post:
@@ -2227,6 +2277,356 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
 
+  /api/admin/reports/groups:
+    get:
+      operationId: listReportGroups
+      tags: [Admin]
+      summary: List the report queue grouped by reported user
+      description: |
+        One row per reported user, ordered by open-report count descending, then by
+        the oldest open report (a group with no open report sorts last), then by user
+        id. Page with the keyset `nextCursor` (null on the last page). `status` keeps
+        the groups that hold at least one report in that status; every count and
+        aggregate of a returned row still covers all of the user's reports. A row
+        carries the counts per status, the latest report time, the category counts and
+        the number of distinct reporters, never who they are. Any signed-in admin may
+        read; reading is not audited. An unknown `status`, a malformed `cursor` or a
+        non-numeric `limit` is `400`; `limit` outside 1 to 200 is clamped.
+      security:
+        - adminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/reportStatus'
+        - $ref: '#/components/parameters/reportLimit'
+        - $ref: '#/components/parameters/reportCursor'
+      responses:
+        '200':
+          description: One page of report groups
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportGroupPage'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /api/admin/reports/groups/{reportedUserId}:
+    get:
+      operationId: listReportsOfUser
+      tags: [Admin]
+      summary: List the reports about one user
+      description: |
+        The reports about one reported user, newest first, paged with the keyset
+        `nextCursor`. Here `status` filters the individual reports. A report that
+        concerns a photo carries `photoType` (`user` or `cat`) and `photoId`. There is
+        no reporter field: who reported is available only through the audited
+        `reveal-reporter` call. A known user with no reports is an empty page; an
+        unknown user is `404`. Reading is not audited.
+      security:
+        - adminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/reportedUserIdPath'
+        - $ref: '#/components/parameters/reportStatus'
+        - $ref: '#/components/parameters/reportLimit'
+        - $ref: '#/components/parameters/reportCursor'
+      responses:
+        '200':
+          description: One page of reports
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportDetailPage'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '404':
+          $ref: '#/components/responses/AdminNotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /api/admin/reports/{id}/claim:
+    post:
+      operationId: claimReport
+      tags: [Admin]
+      summary: Claim a report for review
+      description: |
+        Moves one OPEN report to IN_REVIEW and records the calling admin and the time as
+        the claim. Of two concurrent claims exactly one wins; the other is `409`
+        `REPORT_NOT_OPEN` and nothing is written. An unknown report is `404`. The reason is
+        mandatory free text. Audited as `REPORT_CLAIMED` (target type `REPORT`).
+      security:
+        - adminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/reportId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportActionRequest'
+      responses:
+        '200':
+          description: Report claimed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportStateResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '404':
+          $ref: '#/components/responses/AdminNotFound'
+        '409':
+          $ref: '#/components/responses/AdminConflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /api/admin/reports/{id}/release:
+    post:
+      operationId: releaseReport
+      tags: [Admin]
+      summary: Release a claimed report
+      description: |
+        Returns a report to OPEN. Only the admin who holds the claim can release it; another
+        admin's claim, an OPEN report and a RESOLVED report are all `409`
+        `REPORT_NOT_CLAIMED_BY_YOU`, which never names the holder. An unknown report is
+        `404`. The reason is mandatory. Audited as `REPORT_RELEASED`.
+      security:
+        - adminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/reportId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportActionRequest'
+      responses:
+        '200':
+          description: Report released
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportStateResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '404':
+          $ref: '#/components/responses/AdminNotFound'
+        '409':
+          $ref: '#/components/responses/AdminConflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /api/admin/reports/{id}/takeover:
+    post:
+      operationId: takeOverReport
+      tags: [Admin]
+      summary: Take over a stale claim
+      description: |
+        Hands a claim that is at least `app.report.claim-ttl-minutes` old (default 240) to
+        the calling admin, who may be the previous holder. A report that is not IN_REVIEW is
+        `409` `REPORT_NOT_IN_REVIEW`; a younger claim is `409` `REPORT_CLAIM_NOT_STALE`. An
+        unknown report is `404`. The reason is mandatory. Audited as `REPORT_TAKEN_OVER`.
+      security:
+        - adminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/reportId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportActionRequest'
+      responses:
+        '200':
+          description: Claim taken over
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportStateResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '404':
+          $ref: '#/components/responses/AdminNotFound'
+        '409':
+          $ref: '#/components/responses/AdminConflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /api/admin/reports/{id}/resolve:
+    post:
+      operationId: resolveReport
+      tags: [Admin]
+      summary: Resolve a claimed report with an outcome
+      description: |
+        Closes one report that is IN_REVIEW and claimed by the calling admin, recording the
+        `outcome` and, optionally, a link to the warning, sanction or photo the admin created
+        through the warn, suspend, ban or photo-removal routes. Resolve is record-only: it
+        never warns, sanctions or removes anything itself. The report ends RESOLVED and the
+        claim columns are kept as history. `outcomeRefId` is refused with `400` for
+        `NO_ACTION` and `DISMISSED`; for the other outcomes it must be a warning, a
+        suspension, a ban or a REMOVED photo of the reported user (for a photo report, that
+        very photo), else `409` `REPORT_OUTCOME_REF_INVALID`. A report that is OPEN, claimed
+        by someone else, released or already RESOLVED is `409` `REPORT_NOT_RESOLVABLE`.
+        Unknown report `404`. The reason is mandatory. Audited as `REPORT_RESOLVED`.
+      security:
+        - adminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/reportId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveReportRequest'
+      responses:
+        '200':
+          description: Report resolved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResolveReportResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '404':
+          $ref: '#/components/responses/AdminNotFound'
+        '409':
+          $ref: '#/components/responses/AdminConflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /api/admin/reports/{id}/dismiss:
+    post:
+      operationId: dismissReport
+      tags: [Admin]
+      summary: Dismiss a claimed report
+      description: |
+        Resolve with outcome `DISMISSED` and no reference: the report ends RESOLVED, there is
+        no fourth status. The same claim rules and answers as resolve apply (`409`
+        `REPORT_NOT_RESOLVABLE`, unknown report `404`). The reason is mandatory. Audited as
+        `REPORT_DISMISSED`.
+      security:
+        - adminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/reportId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportActionRequest'
+      responses:
+        '200':
+          description: Report dismissed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResolveReportResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '404':
+          $ref: '#/components/responses/AdminNotFound'
+        '409':
+          $ref: '#/components/responses/AdminConflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /api/admin/reports/bulk-resolve:
+    post:
+      operationId: bulkResolveReports
+      tags: [Admin]
+      summary: Resolve many claimed reports with one outcome
+      description: |
+        Applies one `outcome`, one reason and an optional shared `outcomeRefId` to 1 to
+        100 distinct reports, all or nothing in one transaction with one audit row per
+        report (`REPORT_RESOLVED`, or `REPORT_DISMISSED` for outcome `DISMISSED`). An
+        empty list, more than 100 ids, a null element or a duplicate is `400`. Any id
+        that is unknown, not IN_REVIEW or claimed by another admin fails the whole call
+        with `409` `REPORT_NOT_RESOLVABLE` and resolves nothing; a reference that does
+        not fit every report is `409` `REPORT_OUTCOME_REF_INVALID`. Rows are locked in
+        ascending id order, so overlapping calls cannot deadlock.
+      security:
+        - adminBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkResolveReportsRequest'
+      responses:
+        '200':
+          description: Every listed report was resolved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkResolveReportsResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '409':
+          $ref: '#/components/responses/AdminConflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /api/admin/reports/{id}/reveal-reporter:
+    post:
+      operationId: revealReporter
+      tags: [Admin]
+      summary: Reveal who filed one report
+      description: |
+        The only place in the API where a reporter's identity is returned. It works per
+        report only (there is no bulk, per-group or per-user variant), for a report in any
+        status and for any signed-in admin. The reason is mandatory free text and every
+        call, including a repeated one, writes one `REPORTER_REVEALED` audit row (target
+        type `REPORT`) whose `details` carry only `reporterDeleted=true` or `false`, never
+        the identity. Nothing is cached. The response carries `Cache-Control: no-store`.
+        When the reporter's account was deleted the answer is `200` with `reporter` null and
+        the audit row is still written. An unknown report is `404`.
+      security:
+        - adminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/reportId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportActionRequest'
+      responses:
+        '200':
+          description: The reporter, or null for a deleted account
+          headers:
+            Cache-Control:
+              description: Always `no-store`
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RevealReporterResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '404':
+          $ref: '#/components/responses/AdminNotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
   /api/admin/audit:
     get:
       operationId: listAuditLog
@@ -2276,6 +2676,12 @@ paths:
               - USER_BANNED
               - SANCTIONS_LIFTED
               - PHOTO_REMOVED
+              - REPORT_CLAIMED
+              - REPORT_RELEASED
+              - REPORT_TAKEN_OVER
+              - REPORT_RESOLVED
+              - REPORT_DISMISSED
+              - REPORTER_REVEALED
         - name: targetType
           in: query
           description: Exact match on the affected object type
@@ -2370,6 +2776,48 @@ components:
       schema:
         type: string
         format: uuid
+
+    reportId:
+      name: id
+      in: path
+      required: true
+      description: Report ID
+      schema:
+        type: string
+        format: uuid
+
+    reportedUserIdPath:
+      name: reportedUserId
+      in: path
+      required: true
+      description: ID of the reported user whose reports are listed
+      schema:
+        type: string
+        format: uuid
+
+    reportStatus:
+      name: status
+      in: query
+      description: Report status filter, exact and case-sensitive
+      schema:
+        $ref: '#/components/schemas/ReportStatus'
+
+    reportLimit:
+      name: limit
+      in: query
+      description: Page size, clamped to 1 to 200
+      schema:
+        type: integer
+        default: 50
+        minimum: 1
+        maximum: 200
+
+    reportCursor:
+      name: cursor
+      in: query
+      description: Opaque `nextCursor` of the previous page
+      schema:
+        type: string
 
     photoType:
       name: type
@@ -2515,7 +2963,10 @@ components:
       description: |
         Business rule refused the action; nothing changed and nothing was audited.
         `code` is one of `SELF_ACTION_NOT_ALLOWED`, `LAST_ACTIVE_ADMIN`,
-        `ADMIN_EMAIL_EXISTS`, `ADMIN_STATE_UNCHANGED`, `USER_ALREADY_BANNED`, `PHOTO_NOT_ACTIVE`.
+        `ADMIN_EMAIL_EXISTS`, `ADMIN_STATE_UNCHANGED`, `USER_ALREADY_BANNED`, `PHOTO_NOT_ACTIVE`,
+        and for report triage `REPORT_NOT_OPEN`, `REPORT_NOT_CLAIMED_BY_YOU`,
+        `REPORT_NOT_IN_REVIEW`, `REPORT_CLAIM_NOT_STALE`, `REPORT_NOT_RESOLVABLE`,
+        `REPORT_OUTCOME_REF_INVALID`.
       content:
         application/problem+json:
           schema:
@@ -2622,7 +3073,10 @@ components:
         `INVALID_CURRENT_PASSWORD`, `UNDER_MINIMUM_AGE`, `INVITE_REQUIRED`,
         `WAITLIST_ENTRY_NOT_CONVERTIBLE`, `WAITLIST_INVITE_DELIVERY_FAILED`, and for admin
         management `SELF_ACTION_NOT_ALLOWED`, `LAST_ACTIVE_ADMIN`, `ADMIN_EMAIL_EXISTS`,
-        `ADMIN_STATE_UNCHANGED`. Account sanctions add `ACCOUNT_SUSPENDED` and
+        `ADMIN_STATE_UNCHANGED`, `USER_ALREADY_BANNED`, `PHOTO_NOT_ACTIVE` and, for report
+        triage, `REPORT_NOT_OPEN`, `REPORT_NOT_CLAIMED_BY_YOU`, `REPORT_NOT_IN_REVIEW`,
+        `REPORT_CLAIM_NOT_STALE`, `REPORT_NOT_RESOLVABLE`, `REPORT_OUTCOME_REF_INVALID`.
+        Account sanctions add `ACCOUNT_SUSPENDED` and
         `ACCOUNT_BANNED`, which also carry `reasonCode` and, for a suspension
         only, `suspendedUntil`.
       allOf:
@@ -3675,6 +4129,13 @@ components:
           minLength: 1
           maxLength: 1000
           description: Mandatory free-text reason, kept in the warning and the audit row
+        reportId:
+          type: string
+          format: uuid
+          description: |
+            Optional link to the report this action answers. An unknown report is `404`, a
+            report about another user is `400`; both are refused before anything is written.
+            Stored with the warning or sanction and named in the audit details.
 
     WarnUserResponse:
       type: object
@@ -3701,6 +4162,13 @@ components:
           minimum: 1
           maximum: 365
           description: Whole days from now until the suspension ends
+        reportId:
+          type: string
+          format: uuid
+          description: |
+            Optional link to the report this action answers. An unknown report is `404`, a
+            report about another user is `400`; both are refused before anything is written.
+            Stored with the warning or sanction and named in the audit details.
 
     SuspendUserResponse:
       type: object
@@ -3724,6 +4192,13 @@ components:
           minLength: 1
           maxLength: 1000
           description: Mandatory free-text reason, kept in the sanction, the audit row and the user's notice
+        reportId:
+          type: string
+          format: uuid
+          description: |
+            Optional link to the report this action answers. An unknown report is `404`, a
+            report about another user is `400`; both are refused before anything is written.
+            Stored with the warning or sanction and named in the audit details.
 
     BanUserResponse:
       type: object
@@ -3781,6 +4256,289 @@ components:
         applied:
           type: boolean
           description: False when the photo was already removed and nothing was written
+
+    # ── Reports triage ────────────────────────────────────────────────
+    PhotoReportRequest:
+      type: object
+      required: [photoType, photoId, category, details]
+      properties:
+        photoType:
+          type: string
+          enum: [user, cat]
+          description: Which kind of photo is reported (lowercase)
+        photoId:
+          type: string
+          format: uuid
+        category:
+          $ref: '#/components/schemas/ReportCategory'
+        details:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Free-text description (must not be blank)
+        alsoBlock:
+          type: boolean
+          default: false
+          description: Also block the photo's owner in the same transaction
+
+    ReportStatus:
+      type: string
+      description: Lifecycle of a report in the triage queue. There is no fourth status; a dismissed report is RESOLVED with outcome DISMISSED.
+      enum: [OPEN, IN_REVIEW, RESOLVED]
+
+    ReportOutcome:
+      type: string
+      description: What an admin recorded when closing a report. A record only; resolving never performs the action.
+      enum: [WARNED, SUSPENDED, BANNED, PHOTO_REMOVED, NO_ACTION, DISMISSED]
+
+    ReportActionRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Mandatory free-text reason, recorded in the audit row
+
+    ReportStateResponse:
+      type: object
+      required: [reportId, status]
+      properties:
+        reportId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/ReportStatus'
+        claimedByAdminId:
+          type: [string, 'null']
+          format: uuid
+          description: The admin holding the claim; null when the report is OPEN
+        claimedAt:
+          type: [string, 'null']
+          format: date-time
+
+    ReportGroupResponse:
+      type: object
+      required:
+        - reportedUserId
+        - restricted
+        - openCount
+        - inReviewCount
+        - resolvedCount
+        - latestReportAt
+        - categoryCounts
+        - distinctReporterCount
+      properties:
+        reportedUserId:
+          type: string
+          format: uuid
+        displayName:
+          type: [string, 'null']
+          description: The reported user's display name; null when they have no profile
+        restricted:
+          type: boolean
+          description: True while the reported user is suspended or banned
+        openCount:
+          type: integer
+          format: int64
+        inReviewCount:
+          type: integer
+          format: int64
+        resolvedCount:
+          type: integer
+          format: int64
+        latestReportAt:
+          type: string
+          format: date-time
+        oldestOpenAt:
+          type: [string, 'null']
+          format: date-time
+          description: Time of the oldest OPEN report; null when none is open
+        categoryCounts:
+          type: object
+          description: Number of reports per report category, over all of the user's reports
+          additionalProperties:
+            type: integer
+            format: int64
+        distinctReporterCount:
+          type: integer
+          format: int64
+          description: How many different users reported this user; their identities are never listed
+
+    ReportGroupPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReportGroupResponse'
+        nextCursor:
+          type: [string, 'null']
+          description: Pass as `cursor` for the next page; null on the last page
+
+    ReportDetailResponse:
+      type: object
+      description: One report as an admin sees it. There is no reporter field.
+      required: [reportId, category, details, status, createdAt]
+      properties:
+        reportId:
+          type: string
+          format: uuid
+        category:
+          $ref: '#/components/schemas/ReportCategory'
+        details:
+          type: string
+          description: The reporter's free text, as stored
+        status:
+          $ref: '#/components/schemas/ReportStatus'
+        createdAt:
+          type: string
+          format: date-time
+        claimedByAdminId:
+          type: [string, 'null']
+          format: uuid
+        claimedAt:
+          type: [string, 'null']
+          format: date-time
+        resolvedByAdminId:
+          type: [string, 'null']
+          format: uuid
+        resolvedAt:
+          type: [string, 'null']
+          format: date-time
+        outcome:
+          oneOf:
+            - $ref: '#/components/schemas/ReportOutcome'
+            - type: 'null'
+        outcomeRefId:
+          type: [string, 'null']
+          format: uuid
+        resolutionReason:
+          type: [string, 'null']
+        photoType:
+          type: [string, 'null']
+          enum: [user, cat, null]
+          description: Set for a photo report
+        photoId:
+          type: [string, 'null']
+          format: uuid
+
+    ReportDetailPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReportDetailResponse'
+        nextCursor:
+          type: [string, 'null']
+          description: Pass as `cursor` for the next page; null on the last page
+
+    ResolveReportRequest:
+      type: object
+      required: [outcome, reason]
+      properties:
+        outcome:
+          $ref: '#/components/schemas/ReportOutcome'
+        outcomeRefId:
+          type: [string, 'null']
+          format: uuid
+          description: |
+            Optional link to the warning, suspension, ban or REMOVED photo the admin created.
+            Not allowed for `NO_ACTION` and `DISMISSED`.
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Mandatory free-text reason, kept on the report and in the audit row
+
+    ResolveReportResponse:
+      type: object
+      required: [reportId, status, outcome, resolvedAt]
+      properties:
+        reportId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [RESOLVED]
+        outcome:
+          $ref: '#/components/schemas/ReportOutcome'
+        outcomeRefId:
+          type: [string, 'null']
+          format: uuid
+        resolvedAt:
+          type: string
+          format: date-time
+
+    BulkResolveReportsRequest:
+      type: object
+      required: [reportIds, outcome, reason]
+      properties:
+        reportIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+        outcome:
+          $ref: '#/components/schemas/ReportOutcome'
+        outcomeRefId:
+          type: [string, 'null']
+          format: uuid
+          description: Optional shared link; it must fit every listed report. Not allowed for `NO_ACTION` and `DISMISSED`.
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+
+    BulkResolveReportsResponse:
+      type: object
+      required: [resolvedCount, reportIds, outcome]
+      properties:
+        resolvedCount:
+          type: integer
+          format: int32
+        reportIds:
+          type: array
+          description: The resolved report ids, sorted
+          items:
+            type: string
+            format: uuid
+        outcome:
+          $ref: '#/components/schemas/ReportOutcome'
+
+    RevealedReporter:
+      type: object
+      description: The only place in the API that carries a reporter's identity
+      required: [userId, email]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        email:
+          type: string
+        displayName:
+          type: [string, 'null']
+          description: Null when the reporter never created a profile
+
+    RevealReporterResponse:
+      type: object
+      required: [reportId]
+      properties:
+        reportId:
+          type: string
+          format: uuid
+        reporter:
+          oneOf:
+            - $ref: '#/components/schemas/RevealedReporter'
+            - type: 'null'
+          description: Null when the reporter's account was deleted
 
     AuditEntryResponse:
       type: object
