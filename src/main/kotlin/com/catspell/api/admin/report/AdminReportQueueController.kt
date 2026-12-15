@@ -19,7 +19,8 @@ class AdminReportQueueController(
 
     @GetMapping("/groups")
     fun listGroups(
+        @RequestParam(required = false) status: String?,
         @RequestParam(defaultValue = "50") limit: Int,
         @RequestParam(required = false) cursor: String?
-    ): ResponseEntity<ReportGroupPage> = ResponseEntity.ok(queryService.listGroups(limit, cursor))
+    ): ResponseEntity<ReportGroupPage> = ResponseEntity.ok(queryService.listGroups(status, limit, cursor))
 }

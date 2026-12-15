@@ -11,11 +11,14 @@ import java.util.UUID
  */
 data class ReportGroupResponse(
     val reportedUserId: UUID,
+    val displayName: String?,
+    val restricted: Boolean,
     val openCount: Long,
     val inReviewCount: Long,
     val resolvedCount: Long,
     val latestReportAt: Instant,
     val oldestOpenAt: Instant?,
+    val categoryCounts: Map<String, Long>,
     val distinctReporterCount: Long
 )
 

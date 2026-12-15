@@ -5,7 +5,10 @@ import com.catspell.api.admin.AdminSeed
 import com.catspell.api.admin.AdminTestConfig
 import com.catspell.api.admin.AdminTestSupport
 import com.catspell.api.admin.report.ReportGroupSql
+import com.catspell.api.moderation.sanction.SanctionActions
 import com.catspell.api.moderation.sanction.SanctionTestSupport
+import com.catspell.api.moderation.service.AccountAccessGate
+import com.catspell.api.moderation.service.SanctionService
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -22,8 +25,10 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import software.amazon.awssdk.services.s3.S3Client
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.util.Base64
 import java.util.UUID
 
 /**
@@ -40,6 +45,9 @@ class ReportGroupListIntegrationTest : BaseIntegrationTest() {
     @Autowired lateinit var objectMapper: ObjectMapper
     @Autowired lateinit var support: AdminTestSupport
     @Autowired lateinit var s3Client: S3Client
+    @Autowired lateinit var sanctionService: SanctionService
+    @Autowired lateinit var accessGate: AccountAccessGate
+    @Autowired lateinit var clock: Clock
 
     private lateinit var triage: ReportTriageTestSupport
     private lateinit var admin: AdminSeed
@@ -196,6 +204,138 @@ class ReportGroupListIntegrationTest : BaseIntegrationTest() {
             assertFalse(text.contains("reporterId"), "no reporter property may exist")
         }
         assertFalse(body(list()).contains(canaryReporter.toString()))
+    }
+
+    // ---- status filter (D-08, orchestrator resolution 5) ----
+
+    @Test
+    fun `each status filter keeps exactly the groups with a report in that status and the counts still cover every report`() {
+        fun filtered(status: String): List<UUID> = ids(json(list("status" to status).andExpect(status().isOk)))
+
+        assertEquals(expectedOrder(facts.filter { it.id in setOf(a, b, c, d) }), filtered("OPEN"))
+        assertEquals(listOf(f), filtered("IN_REVIEW"))
+        assertEquals(expectedOrder(facts.filter { it.id in setOf(d, e) }), filtered("RESOLVED"))
+
+        val groupD = json(list("status" to "RESOLVED").andExpect(status().isOk))["items"]
+            .first { it["reportedUserId"].asText() == d.toString() }
+        assertEquals(listOf(1L, 0L, 2L), listOf(groupD["openCount"].asLong(), groupD["inReviewCount"].asLong(), groupD["resolvedCount"].asLong()))
+    }
+
+    @Test
+    fun `paging under a status filter has no gap and no duplicate`() {
+        mapOf("OPEN" to setOf(a, b, c, d), "RESOLVED" to setOf(d, e), "IN_REVIEW" to setOf(f)).forEach { (name, members) ->
+            listOf(1, 2).forEach { size ->
+                val visited = pageAll(size, "status" to name).flatMap { ids(it) }
+                assertEquals(expectedOrder(facts.filter { it.id in members }), visited, "status $name, page size $size")
+            }
+        }
+    }
+
+    @Test
+    fun `an unknown, wrong-case or empty status is a 400 that does not echo the input`() {
+        listOf("open", "DONE", "", "OPEN ", "RESOLVED'; DROP TABLE reports; --").forEach { value ->
+            val text = body(list("status" to value).andExpect(status().isBadRequest))
+            assertTrue(text.contains("Unknown 'status' value"), "fixed message for status '$value'")
+            if (value.isNotEmpty()) assertFalse(text.contains(value), "the response must not echo the status")
+        }
+    }
+
+    // ---- limit ----
+
+    @Test
+    fun `limit zero and a negative limit behave as 1`() {
+        listOf("0", "-5").forEach { value ->
+            val page = json(list("limit" to value).andExpect(status().isOk))
+            assertEquals(1, page["items"].size(), "limit=$value is clamped to 1")
+            assertTrue(page["nextCursor"].isTextual)
+        }
+    }
+
+    @Test
+    fun `a limit over 200 returns 200 groups with a cursor when 201 groups exist and a non-numeric limit is 400`() {
+        val reporter = triage.seedUser("bulk-reporter")
+        repeat(201) { triage.seedReport(triage.seedUser("bulk"), reporterId = reporter) }
+
+        val page = json(list("limit" to "1000").andExpect(status().isOk))
+
+        assertEquals(200, page["items"].size())
+        assertTrue(page["nextCursor"].isTextual)
+        list("limit" to "many").andExpect(status().isBadRequest)
+    }
+
+    // ---- cursor rejection (T-22-16) ----
+
+    private fun cursorOf(payload: String): String =
+        Base64.getUrlEncoder().withoutPadding().encodeToString(payload.toByteArray(Charsets.US_ASCII))
+
+    @Test
+    fun `a malformed, tampered or non-canonical cursor is a 400 with a fixed message that never echoes it`() {
+        val valid = json(list("limit" to "1").andExpect(status().isOk))["nextCursor"].asText()
+        val payload = String(Base64.getUrlDecoder().decode(valid), Charsets.US_ASCII)
+        val (open, micros, user) = payload.removePrefix("v1:").split(":")
+        val bad = listOf(
+            "not*base64*at*all",
+            cursorOf("v2:$open:$micros:$user"),
+            cursorOf("v1:0$open:$micros:$user"),
+            cursorOf("v1:+$open:$micros:$user"),
+            cursorOf("v1:-1:$micros:$user"),
+            cursorOf("v1:$open:-$micros:$user"),
+            cursorOf("v1:$open:$micros:${user.uppercase()}"),
+            cursorOf("v1:$open:$micros:${user.dropLast(4)}zzzz"),
+            cursorOf("v1:$open:$micros"),
+            cursorOf("v1:$open:$micros:$user:extra"),
+            valid + "=",
+            valid.dropLast(1)
+        )
+
+        bad.forEach { cursor ->
+            val text = body(list("cursor" to cursor).andExpect(status().isBadRequest))
+            assertTrue(text.contains("Invalid cursor"), "fixed message for $cursor")
+            assertFalse(text.contains(cursor), "the response must not echo the cursor")
+        }
+    }
+
+    @Test
+    fun `the cursor of one request is accepted again unchanged`() {
+        val valid = json(list("limit" to "1").andExpect(status().isOk))["nextCursor"].asText()
+
+        list("limit" to "1", "cursor" to valid).andExpect(status().isOk)
+    }
+
+    // ---- enrichment ----
+
+    @Test
+    fun `categoryCounts lists the per-category totals for a group with mixed categories`() {
+        val items = json(list().andExpect(status().isOk))["items"].toList().associateBy { it["reportedUserId"].asText() }
+
+        val counts = items.getValue(a.toString())["categoryCounts"]
+        assertEquals(2L, counts["SPAM"].asLong())
+        assertEquals(1L, counts["HARASSMENT"].asLong())
+        assertEquals(2, counts.size())
+        assertEquals(3L, items.getValue(b.toString())["categoryCounts"]["SPAM"].asLong())
+    }
+
+    @Test
+    fun `displayName is the profile name when a profile exists and null otherwise`() {
+        val users = SanctionTestSupport(mockMvc, objectMapper, s3Client, jdbcTemplate)
+        val withProfile = users.registerVerifiedUser("with-profile@example.com")
+        users.createProfile(withProfile.token, "Whisker Fan", "MALE")
+        triage.seedOpen(withProfile.id, t0)
+
+        val items = json(list().andExpect(status().isOk))["items"].toList().associateBy { it["reportedUserId"].asText() }
+
+        assertEquals("Whisker Fan", items.getValue(withProfile.id.toString())["displayName"].asText())
+        assertTrue(items.getValue(a.toString())["displayName"].isNull, "a user without a profile has no display name")
+    }
+
+    @Test
+    fun `restricted is true for a suspended user and false for everyone else`() {
+        SanctionActions(sanctionService, accessGate, jdbcTemplate, clock).suspend(b)
+
+        val items = json(list().andExpect(status().isOk))["items"].toList().associateBy { it["reportedUserId"].asText() }
+
+        assertEquals(true, items.getValue(b.toString())["restricted"].asBoolean())
+        listOf(a, c, d, e, f).forEach { assertEquals(false, items.getValue(it.toString())["restricted"].asBoolean()) }
     }
 
     // ---- access ----
