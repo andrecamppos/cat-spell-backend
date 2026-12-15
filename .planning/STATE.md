@@ -4,12 +4,11 @@ milestone: v2.3
 milestone_name: Admin Moderation
 current_phase: 23
 current_phase_name: Photo Review Queue
-status: planning
+status: "Phase 22 shipped — PR #25"
 stopped_at: Phase 22 complete, ready to plan Phase 23
-last_updated: "2026-12-15T22:20:47.857Z"
+last_updated: "2026-12-15T22:22:21.879Z"
 last_activity: 2026-12-15
-last_activity_desc: Phase 22 complete, transitioned to Phase 23
-state_head: "0b7d8c5c6c5fdf696c8b10906a1a268ea974f086"
+state_head: b03da870756188105093f14dc3c0f75d210d3fe8
 progress:
   total_phases: 5
   completed_phases: 4
@@ -31,8 +30,8 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 
 Phase: 23 — Photo Review Queue
 Plan: Not started
-Status: Ready to plan
-Last activity: 2026-12-15 — Phase 22 complete, transitioned to Phase 23
+Status: Phase 22 shipped — PR #25
+Last activity: 2026-12-15
 
 Progress: [██░░░░░░░░] 17%
 
