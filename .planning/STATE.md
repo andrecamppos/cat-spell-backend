@@ -5,16 +5,16 @@ milestone_name: Admin Moderation
 current_phase: 22
 current_phase_name: Reports Triage
 status: executing
-stopped_at: Completed 22-03-PLAN.md
-last_updated: "2026-12-15T15:36:22.686Z"
+stopped_at: Completed 22-04-PLAN.md
+last_updated: "2026-12-15T16:18:19.949Z"
 last_activity: 2026-12-15
 last_activity_desc: Phase 22 execution started
-state_head: 48c5ec467154ea279b64e2e9b9ed8673994c3eca
+state_head: 14a12400effe8430df13c73aa9959847af0be0f4
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 41
-  completed_plans: 38
+  completed_plans: 39
   percent: 60
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 ## Current Position
 
 Phase: 22 (Reports Triage) — EXECUTING
-Plan: 4 of 6
+Plan: 5 of 6
 Status: Ready to execute
 Last activity: 2026-12-15 — Phase 22 execution started
 
@@ -89,6 +89,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 22 P01 | 42 min | 3 tasks | 18 files |
 | Phase 22 P02 | 75min | 3 tasks | 11 files |
 | Phase 22 P03 | 60min | 3 tasks | 10 files |
+| Phase 22 P04 | 39 min | 3 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -159,6 +160,8 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 22]: 22-02: holder may take over its own stale claim (refreshes claimed_at, audited); release/takeover audit details name only the reported user id
 - [Phase 22]: 22-03: photo report reported user is the ACTIVE photo owner; hidden-pair check uses InteractionPolicy.isHidden literally so a suspended or banned owner's photos are 404 (D-12)
 - [Phase 22]: 22-03: user and photo reports share one per-reporter rate-limit bucket; every rejecting guard runs before the token is consumed
+- [Phase 22]: [22-04] Group cursor carries the exact sort key incl. the far-future sentinel; epoch micros computed from epochSecond/nano because ChronoUnit.MICROS.between overflows for year 9999
+- [Phase 22]: [22-04] Queue status/cursor validated before DB access with fixed-message 400s; group aggregates always cover all statuses, detail filter applies per report; display names, category counts and restricted set fetched once per page
 
 ### Pending Todos
 
@@ -190,8 +193,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-15T15:36:22.093Z
-Stopped at: Completed 22-03-PLAN.md
+Last session: 2026-12-15T16:18:19.438Z
+Stopped at: Completed 22-04-PLAN.md
 Resume file: None
 
 ---
