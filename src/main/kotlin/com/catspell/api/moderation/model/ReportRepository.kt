@@ -45,6 +45,28 @@ interface ReportRepository : JpaRepository<Report, UUID> {
         @Param("to") to: ReportStatus
     ): Int
 
+    /**
+     * Atomic takeover of a stale claim (D-06): succeeds only while the report is IN_REVIEW and its claim is at least the TTL
+     * old (`claimed_at <= cutoff`, computed by the caller from the injected clock). Of two concurrent takeovers the loser
+     * re-checks the committed row, sees the fresh `claimed_at` and updates 0 rows.
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(
+        "UPDATE Report r SET r.claimedByAdminId = :admin, r.claimedAt = :now " +
+            "WHERE r.id = :id AND r.status = :inReview AND r.claimedAt <= :cutoff"
+    )
+    fun takeover(
+        @Param("id") id: UUID,
+        @Param("admin") admin: UUID,
+        @Param("now") now: Instant,
+        @Param("cutoff") cutoff: Instant,
+        @Param("inReview") inReview: ReportStatus
+    ): Int
+
+    /** The status of one report, or null when the report does not exist. */
+    @Query("SELECT r.status FROM Report r WHERE r.id = :id")
+    fun findStatusById(@Param("id") id: UUID): ReportStatus?
+
     /** The reported user of one report, or null when the report does not exist. */
     @Query("SELECT r.reported.id FROM Report r WHERE r.id = :id")
     fun findReportedUserId(@Param("id") id: UUID): UUID?

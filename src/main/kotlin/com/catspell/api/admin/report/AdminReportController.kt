@@ -44,6 +44,15 @@ class AdminReportController(
     ): ResponseEntity<ReportStateResponse> =
         respond(reportTriageService.release(principal, id, body.reason!!.trim(), metaResolver.from(request)))
 
+    @PostMapping("/{id}/takeover")
+    fun takeover(
+        @PathVariable id: UUID,
+        @Valid @RequestBody body: ReportActionRequest,
+        @AuthenticationPrincipal principal: AdminPrincipal,
+        request: HttpServletRequest
+    ): ResponseEntity<ReportStateResponse> =
+        respond(reportTriageService.takeOver(principal, id, body.reason!!.trim(), metaResolver.from(request)))
+
     private fun respond(result: ReportStateResult): ResponseEntity<ReportStateResponse> =
         ResponseEntity.ok(ReportStateResponse(result.reportId, result.status.name, result.claimedByAdminId, result.claimedAt))
 }

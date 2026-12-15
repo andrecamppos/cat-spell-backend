@@ -266,6 +266,16 @@ class AdminAuditIntegrationTest : BaseIntegrationTest() {
             Prepared("/api/admin/reports/$reportId/release", emptyMap(), reportId.toString()) {
                 jdbcTemplate.queryForList("SELECT t::text FROM reports t WHERE id = ?", String::class.java, reportId).joinToString()
             }
+        },
+        Entry("POST", "/api/admin/reports/{id}/takeover", AdminAuditAction.REPORT_TAKEN_OVER, "REPORT", 200) {
+            // A FRESH report claimed by ANOTHER admin 241 minutes ago, stale under the default 240 minute TTL.
+            val reported = seedUser("takeover-reported-${++sequence}@example.com")
+            val holder = newTarget("takeover-holder")
+            val claimedAt = support.clock.instant().minus(Duration.ofMinutes(241))
+            val reportId = ReportTriageTestSupport(jdbcTemplate).seedInReview(reported, holder, claimedAt)
+            Prepared("/api/admin/reports/$reportId/takeover", emptyMap(), reportId.toString()) {
+                jdbcTemplate.queryForList("SELECT t::text FROM reports t WHERE id = ?", String::class.java, reportId).joinToString()
+            }
         }
     )
 

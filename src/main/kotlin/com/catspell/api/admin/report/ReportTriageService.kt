@@ -37,7 +37,8 @@ data class ReportStateResult(
 class ReportTriageService(
     private val reportRepository: ReportRepository,
     private val auditService: AdminAuditService,
-    private val clock: Clock
+    private val clock: Clock,
+    private val claimPolicy: ReportClaimPolicy
 ) {
 
     /**
@@ -86,6 +87,37 @@ class ReportTriageService(
         return ReportStateResult(reportId, ReportStatus.OPEN, null, null)
     }
 
+    /**
+     * Hands a stale claim to [principal] (D-06) and writes one `REPORT_TAKEN_OVER` audit row. The cutoff comes from the
+     * injected clock through [ReportClaimPolicy], so a claim exactly one TTL old is taken over and one second younger is
+     * refused with 409 `REPORT_CLAIM_NOT_STALE`. A report that is not IN_REVIEW is 409 `REPORT_NOT_IN_REVIEW`. The holder
+     * may take over its own stale claim (a refreshed `claimed_at`). The audit details name only the reported user: the
+     * previous claimer is not read here because a read before the UPDATE could be wrong under a race.
+     */
+    @Transactional
+    fun takeOver(principal: AdminPrincipal, reportId: UUID, reason: String, meta: AdminRequestMeta): ReportStateResult {
+        val now = clock.instant()
+        val cutoff = claimPolicy.staleCutoff(now)
+        val rows = reportRepository.takeover(reportId, principal.adminId, now, cutoff, ReportStatus.IN_REVIEW)
+        if (rows == 0) {
+            val status = reportRepository.findStatusById(reportId) ?: throw ResourceNotFoundException("Report not found")
+            if (status != ReportStatus.IN_REVIEW) throw AdminConflictException(CODE_NOT_IN_REVIEW, "Report is not in review")
+            throw AdminConflictException(CODE_CLAIM_NOT_STALE, "Report claim is not stale yet")
+        }
+        val reportedUserId = requireNotNull(reportRepository.findReportedUserId(reportId))
+        auditService.record(
+            action = AdminAuditAction.REPORT_TAKEN_OVER,
+            outcome = AdminAuditOutcome.SUCCESS,
+            actorAdminId = principal.adminId,
+            meta = meta,
+            targetType = TARGET_REPORT,
+            targetId = reportId.toString(),
+            reason = reason.trim(),
+            details = "reportedUserId=$reportedUserId"
+        )
+        return ReportStateResult(reportId, ReportStatus.IN_REVIEW, principal.adminId, now)
+    }
+
     /** A conditional UPDATE changed nothing: the report is unknown (404) or not in the required state (409 [code]). */
     private fun rejectUnchanged(reportId: UUID, code: String = CODE_NOT_OPEN, message: String = "Report is not open"): Nothing {
         if (reportRepository.findReportedUserId(reportId) == null) throw ResourceNotFoundException("Report not found")
@@ -96,5 +128,7 @@ class ReportTriageService(
         const val TARGET_REPORT = "REPORT"
         const val CODE_NOT_OPEN = "REPORT_NOT_OPEN"
         const val CODE_NOT_CLAIMED_BY_YOU = "REPORT_NOT_CLAIMED_BY_YOU"
+        const val CODE_NOT_IN_REVIEW = "REPORT_NOT_IN_REVIEW"
+        const val CODE_CLAIM_NOT_STALE = "REPORT_CLAIM_NOT_STALE"
     }
 }

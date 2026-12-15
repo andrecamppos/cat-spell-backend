@@ -41,6 +41,7 @@ cp .env.example .env
 | `SANCTION_GATE_MAX_SIZE` | No | `100000` | Maximum number of accounts held in the restriction cache (`app.sanction.gate-max-size`). See [Account Sanctions](#account-sanctions) |
 | `PHOTO_MEDIUM_BACKFILL_ENABLED` | No | `false` | When `true`, generates the 800px card rendition for existing photos that lack one, once at startup (`app.photos.medium-backfill.enabled`). See [Photo medium rendition backfill](#photo-medium-rendition-backfill) |
 | `PHOTO_QUARANTINE_SWEEP_INTERVAL_MS` | No | `300000` | Delay between runs of the sweeper that finishes interrupted photo quarantines (`app.photos.quarantine-sweep-interval-ms`). See [Photo quarantine](#photo-quarantine) |
+| `REPORT_CLAIM_TTL_MINUTES` | No | `240` | Age in minutes at which a report claim becomes stale: any admin can then take the report over (`app.report.claim-ttl-minutes`). Must be greater than zero, otherwise startup fails. See [Reports triage](#reports-triage) |
 | `MODERATION_APPEAL_EMAIL` | Yes | none | Support address every moderation notice tells the user to write to when contesting a decision (`app.moderation.appeal-email`). No default: startup fails when it is blank or not an email address. See [Moderation notices](#moderation-notices) |
 | `ADMIN_JWT_SECRET` | Yes | none | Base64 text of at least 64 bytes that signs operator tokens (`app.admin.jwt-secret`). Must differ from `JWT_SECRET`. No default: startup fails if it is blank, weak or equal to `JWT_SECRET`. See [Generating admin secrets](#generating-admin-secrets) |
 | `ADMIN_TOTP_ENCRYPTION_KEY` | Yes | none | Base64 text of exactly 32 bytes, the AES-256-GCM key that protects authenticator secrets at rest (`app.admin.totp-encryption-key`). No default: startup fails if it is blank or not 32 bytes. Losing or rotating it invalidates every enrolled authenticator |
@@ -249,6 +250,20 @@ app:
 - **Content.** The email states the action, the reason label, the admin's free-text reason and a reference id, and asks the user to write to `MODERATION_APPEAL_EMAIL` quoting it. The push carries only the reason label and the appeal address, never the free text, because it can show on a lock screen. The reporter is never named and no notice mentions a report.
 - **Delivery.** Notices are sent asynchronously after the action commits. Delivery is best effort with no retry and no outbox: a failed email or push is lost and logged by notice kind only, and never rolls back or fails the action. One channel failing does not skip the other.
 - **Appeal address.** There is no appeal form or link in this release; the address is the only way to contest a decision. Set it to a mailbox someone reads.
+
+### Reports triage
+
+An admin claims an OPEN report (`POST /api/admin/reports/{id}/claim`), which moves it to IN_REVIEW so no other admin works on it. The claiming admin can return it to the queue (`/release`).
+
+```yaml
+app:
+  report:
+    claim-ttl-minutes: ${REPORT_CLAIM_TTL_MINUTES:240}   # must be greater than zero
+```
+
+- **Stale takeover.** A claim at least `app.report.claim-ttl-minutes` old (default 240, so exactly four hours counts) can be taken over by any admin (`POST /api/admin/reports/{id}/takeover`). A younger claim is refused with 409 `REPORT_CLAIM_NOT_STALE`, a report that is not IN_REVIEW with 409 `REPORT_NOT_IN_REVIEW`. The holder of a stale claim may take over its own claim, which only refreshes the claim time.
+- **Audit.** Claim, release and takeover each need a reason and write one audit row (`REPORT_CLAIMED`, `REPORT_RELEASED`, `REPORT_TAKEN_OVER`); a refused call writes none.
+- **Validation.** A TTL of zero or less stops the application at startup, because every claim would be stealable at once.
 
 ### Admin Identity and Sessions
 
