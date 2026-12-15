@@ -203,7 +203,20 @@ Plans:
   3. An admin can dismiss a report or bulk-resolve several at once, and the reporter's identity is hidden by default and shown only through an explicit reveal that writes an audit row.
   4. A user can report a specific photo (user photo or cat photo), and that report appears in the same triage queue.
 
-**Plans**: TBD
+**Plans**: 6 plans
+**Wave 1**
+- [ ] 22-01-PLAN.md — V30 migration, claim path end to end, six audit actions, grouped-list SQL spike (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 22-02-PLAN.md — release, stale-claim takeover with configured TTL, lifecycle races (wave 2)
+- [ ] 22-03-PLAN.md — photo reports: POST /api/reports/photos, shared rate limit, ACTIVE-only guards (wave 2)
+- [ ] 22-04-PLAN.md — grouped queue, status filter, keyset paging, per-user detail, no reporter fields (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 22-05-PLAN.md — resolve, dismiss, bulk resolve, outcome references, report link on warn/suspend/ban (wave 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 22-06-PLAN.md — audited reporter reveal, end-to-end canary, OpenAPI and operator docs (wave 4)
 
 ### Phase 23: Photo Review Queue
 
