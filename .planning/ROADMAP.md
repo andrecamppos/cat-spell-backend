@@ -203,7 +203,7 @@ Plans:
   3. An admin can dismiss a report or bulk-resolve several at once, and the reporter's identity is hidden by default and shown only through an explicit reveal that writes an audit row.
   4. A user can report a specific photo (user photo or cat photo), and that report appears in the same triage queue.
 
-**Plans**: 4/6 plans executed
+**Plans**: 5/6 plans executed
 **Wave 1**
 - [x] 22-01-PLAN.md — V30 migration, claim path end to end, six audit actions, grouped-list SQL spike (wave 1)
 
@@ -213,7 +213,7 @@ Plans:
 - [x] 22-04-PLAN.md — grouped queue, status filter, keyset paging, per-user detail, no reporter fields (wave 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 22-05-PLAN.md — resolve, dismiss, bulk resolve, outcome references, report link on warn/suspend/ban (wave 3)
+- [x] 22-05-PLAN.md — resolve, dismiss, bulk resolve, outcome references, report link on warn/suspend/ban (wave 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 22-06-PLAN.md — audited reporter reveal, end-to-end canary, OpenAPI and operator docs (wave 4)
@@ -259,7 +259,7 @@ Phases execute in numeric order: 19 → 20 → 21 → 22 → 23
 | 19. Admin Identity & Audit | v2.3 | 16/16 | Complete    | 2026-12-11 |
 | 20. Sanction Enforcement | v2.3 | 13/13 | Complete    | 2026-12-12 |
 | 21. Admin Actions & User Notices | v2.3 | 6/6 | Complete    | 2026-12-13 |
-| 22. Reports Triage | v2.3 | 4/6 | In Progress | - |
+| 22. Reports Triage | v2.3 | 5/6 | In Progress | - |
 | 23. Photo Review Queue | v2.3 | 0/TBD | Not started | - |
 
 ---
