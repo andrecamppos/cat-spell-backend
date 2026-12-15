@@ -32,15 +32,18 @@ class AdminReportController(
         @Valid @RequestBody body: ReportActionRequest,
         @AuthenticationPrincipal principal: AdminPrincipal,
         request: HttpServletRequest
-    ): ResponseEntity<ReportStateResponse> {
-        val result = reportTriageService.claim(
-            principal = principal,
-            reportId = id,
-            reason = body.reason!!.trim(),
-            meta = metaResolver.from(request)
-        )
-        return ResponseEntity.ok(
-            ReportStateResponse(result.reportId, result.status.name, result.claimedByAdminId, result.claimedAt)
-        )
-    }
+    ): ResponseEntity<ReportStateResponse> =
+        respond(reportTriageService.claim(principal, id, body.reason!!.trim(), metaResolver.from(request)))
+
+    @PostMapping("/{id}/release")
+    fun release(
+        @PathVariable id: UUID,
+        @Valid @RequestBody body: ReportActionRequest,
+        @AuthenticationPrincipal principal: AdminPrincipal,
+        request: HttpServletRequest
+    ): ResponseEntity<ReportStateResponse> =
+        respond(reportTriageService.release(principal, id, body.reason!!.trim(), metaResolver.from(request)))
+
+    private fun respond(result: ReportStateResult): ResponseEntity<ReportStateResponse> =
+        ResponseEntity.ok(ReportStateResponse(result.reportId, result.status.name, result.claimedByAdminId, result.claimedAt))
 }

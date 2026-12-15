@@ -63,14 +63,38 @@ class ReportTriageService(
         return ReportStateResult(reportId, ReportStatus.IN_REVIEW, principal.adminId, now)
     }
 
-    /** A conditional UPDATE changed nothing: the report is unknown (404) or not in the required state (409). */
-    private fun rejectUnchanged(reportId: UUID): Nothing {
+    /**
+     * Returns one report to OPEN for the admin who holds the claim (D-06) and writes one `REPORT_RELEASED` audit row. The
+     * caller's id is part of the UPDATE predicate, so another admin's claim, an OPEN report and a RESOLVED report all
+     * update 0 rows and are refused with 409 `REPORT_NOT_CLAIMED_BY_YOU` without naming anyone and without an audit row.
+     */
+    @Transactional
+    fun release(principal: AdminPrincipal, reportId: UUID, reason: String, meta: AdminRequestMeta): ReportStateResult {
+        val rows = reportRepository.release(reportId, principal.adminId, ReportStatus.IN_REVIEW, ReportStatus.OPEN)
+        if (rows == 0) rejectUnchanged(reportId, CODE_NOT_CLAIMED_BY_YOU, "Report is not claimed by you")
+        val reportedUserId = requireNotNull(reportRepository.findReportedUserId(reportId))
+        auditService.record(
+            action = AdminAuditAction.REPORT_RELEASED,
+            outcome = AdminAuditOutcome.SUCCESS,
+            actorAdminId = principal.adminId,
+            meta = meta,
+            targetType = TARGET_REPORT,
+            targetId = reportId.toString(),
+            reason = reason.trim(),
+            details = "reportedUserId=$reportedUserId"
+        )
+        return ReportStateResult(reportId, ReportStatus.OPEN, null, null)
+    }
+
+    /** A conditional UPDATE changed nothing: the report is unknown (404) or not in the required state (409 [code]). */
+    private fun rejectUnchanged(reportId: UUID, code: String = CODE_NOT_OPEN, message: String = "Report is not open"): Nothing {
         if (reportRepository.findReportedUserId(reportId) == null) throw ResourceNotFoundException("Report not found")
-        throw AdminConflictException(CODE_NOT_OPEN, "Report is not open")
+        throw AdminConflictException(code, message)
     }
 
     companion object {
         const val TARGET_REPORT = "REPORT"
         const val CODE_NOT_OPEN = "REPORT_NOT_OPEN"
+        const val CODE_NOT_CLAIMED_BY_YOU = "REPORT_NOT_CLAIMED_BY_YOU"
     }
 }

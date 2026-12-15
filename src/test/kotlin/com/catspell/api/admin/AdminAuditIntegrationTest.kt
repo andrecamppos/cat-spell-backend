@@ -258,6 +258,14 @@ class AdminAuditIntegrationTest : BaseIntegrationTest() {
             Prepared("/api/admin/reports/$reportId/claim", emptyMap(), reportId.toString()) {
                 jdbcTemplate.queryForList("SELECT t::text FROM reports t WHERE id = ?", String::class.java, reportId).joinToString()
             }
+        },
+        Entry("POST", "/api/admin/reports/{id}/release", AdminAuditAction.REPORT_RELEASED, "REPORT", 200) {
+            // A FRESH report on every call, claimed by the acting admin so the release is allowed.
+            val reported = seedUser("release-reported-${++sequence}@example.com")
+            val reportId = ReportTriageTestSupport(jdbcTemplate).seedInReview(reported, acting.admin.id!!, support.clock.instant())
+            Prepared("/api/admin/reports/$reportId/release", emptyMap(), reportId.toString()) {
+                jdbcTemplate.queryForList("SELECT t::text FROM reports t WHERE id = ?", String::class.java, reportId).joinToString()
+            }
         }
     )
 
