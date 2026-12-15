@@ -13,6 +13,7 @@ import com.catspell.api.moderation.event.NoticeKind
 import com.catspell.api.moderation.event.PhotoQuarantineRequestedEvent
 import com.catspell.api.moderation.event.noticeLabel
 import com.catspell.api.moderation.model.PhotoKind
+import com.catspell.api.moderation.model.ReportRepository
 import com.catspell.api.moderation.model.SanctionReasonCode
 import com.catspell.api.moderation.model.SanctionType
 import com.catspell.api.moderation.model.UserSanctionRepository
@@ -54,6 +55,10 @@ data class RemovePhotoResult(val photoId: UUID, val applied: Boolean)
  * The user notice (ADM-06) is published from here, inside the transaction, after the audit row; it is delivered only after
  * commit, so a rolled-back action sends nothing. Publishing from this wrapper and not from the domain services keeps
  * no-ops and lifts silent (D-08).
+ *
+ * Warn, suspend and ban accept an optional `reportId` that links the action to the report it answers (D-01). The link is
+ * record-only metadata stored in the warning or sanction row and appended to the audit details only when present. A ban on
+ * an already banned user returns the existing ban with `applied=false` and links nothing.
  */
 @Service
 class AdminModerationActions(
@@ -62,6 +67,7 @@ class AdminModerationActions(
     private val sanctionService: SanctionService,
     private val photoRemovalService: PhotoRemovalService,
     private val userSanctionRepository: UserSanctionRepository,
+    private val reportRepository: ReportRepository,
     private val auditService: AdminAuditService,
     private val eventPublisher: ApplicationEventPublisher,
     private val clock: Clock
@@ -77,11 +83,13 @@ class AdminModerationActions(
         userId: UUID,
         reasonCode: SanctionReasonCode,
         reason: String,
-        meta: AdminRequestMeta
+        meta: AdminRequestMeta,
+        reportId: UUID? = null
     ): WarnResult {
         if (!userRepository.existsById(userId)) throw ResourceNotFoundException("User not found")
+        requireReportAbout(reportId, userId)
         val text = reason.trim()
-        val warning = warningService.warn(userId, principal.adminId, reasonCode, text)
+        val warning = warningService.warn(userId, principal.adminId, reasonCode, text, reportId)
         val warningId = requireNotNull(warning.id)
         auditService.record(
             action = AdminAuditAction.USER_WARNED,
@@ -91,7 +99,7 @@ class AdminModerationActions(
             targetType = TARGET_USER,
             targetId = userId.toString(),
             reason = text,
-            details = "warningId=$warningId; reasonCode=${reasonCode.name}"
+            details = "warningId=$warningId; reasonCode=${reasonCode.name}${reportLink(reportId)}"
         )
         eventPublisher.publishEvent(
             ModerationNoticeEvent(userId, NoticeKind.WARNING, warningId, reasonCode.noticeLabel(), text, null)
@@ -113,16 +121,18 @@ class AdminModerationActions(
         reasonCode: SanctionReasonCode,
         reason: String,
         durationDays: Int,
-        meta: AdminRequestMeta
+        meta: AdminRequestMeta,
+        reportId: UUID? = null
     ): SuspendResult {
         if (userRepository.lockById(userId).isEmpty()) throw ResourceNotFoundException("User not found")
+        requireReportAbout(reportId, userId)
         val now = clock.instant()
         if (userSanctionRepository.findOpenByUserIds(listOf(userId), now).any { it.type == SanctionType.BAN }) {
             throw AdminConflictException("USER_ALREADY_BANNED", "User is already banned")
         }
         val text = reason.trim()
         val endsAt = now.plus(Duration.ofDays(durationDays.toLong()))
-        val sanction = sanctionService.suspend(userId, principal.adminId, endsAt, reasonCode, text)
+        val sanction = sanctionService.suspend(userId, principal.adminId, endsAt, reasonCode, text, reportId)
         val sanctionId = requireNotNull(sanction.id)
         auditService.record(
             action = AdminAuditAction.USER_SUSPENDED,
@@ -132,7 +142,7 @@ class AdminModerationActions(
             targetType = TARGET_USER,
             targetId = userId.toString(),
             reason = text,
-            details = "sanctionId=$sanctionId; reasonCode=${reasonCode.name}; durationDays=$durationDays; endsAt=$endsAt"
+            details = "sanctionId=$sanctionId; reasonCode=${reasonCode.name}; durationDays=$durationDays; endsAt=$endsAt${reportLink(reportId)}"
         )
         eventPublisher.publishEvent(
             ModerationNoticeEvent(userId, NoticeKind.SUSPENSION, sanctionId, reasonCode.noticeLabel(), text, endsAt)
@@ -152,14 +162,16 @@ class AdminModerationActions(
         userId: UUID,
         reasonCode: SanctionReasonCode,
         reason: String,
-        meta: AdminRequestMeta
+        meta: AdminRequestMeta,
+        reportId: UUID? = null
     ): BanResult {
         if (userRepository.lockById(userId).isEmpty()) throw ResourceNotFoundException("User not found")
+        requireReportAbout(reportId, userId)
         userSanctionRepository.findOpenByUserIds(listOf(userId), clock.instant())
             .firstOrNull { it.type == SanctionType.BAN }
             ?.let { return BanResult(requireNotNull(it.id), applied = false) }
         val text = reason.trim()
-        val sanction = sanctionService.ban(userId, principal.adminId, reasonCode, text)
+        val sanction = sanctionService.ban(userId, principal.adminId, reasonCode, text, reportId)
         val sanctionId = requireNotNull(sanction.id)
         auditService.record(
             action = AdminAuditAction.USER_BANNED,
@@ -169,7 +181,7 @@ class AdminModerationActions(
             targetType = TARGET_USER,
             targetId = userId.toString(),
             reason = text,
-            details = "sanctionId=$sanctionId; reasonCode=${reasonCode.name}"
+            details = "sanctionId=$sanctionId; reasonCode=${reasonCode.name}${reportLink(reportId)}"
         )
         eventPublisher.publishEvent(
             ModerationNoticeEvent(userId, NoticeKind.BAN, sanctionId, reasonCode.noticeLabel(), text, null)
@@ -236,6 +248,20 @@ class AdminModerationActions(
         eventPublisher.publishEvent(PhotoQuarantineRequestedEvent(kind, photoId))
         return RemovePhotoResult(photoId, applied = true)
     }
+
+    /**
+     * Validates the optional report link of warn, suspend and ban: no id is fine, an unknown report is a 404 and a report
+     * about another user is a 400. Called before any write, so a bad link is a rejection that leaves nothing behind. The link
+     * is record-only metadata; the reporter is never read.
+     */
+    private fun requireReportAbout(reportId: UUID?, userId: UUID) {
+        if (reportId == null) return
+        val reportedUserId = reportRepository.findReportedUserId(reportId) ?: throw ResourceNotFoundException("Report not found")
+        if (reportedUserId != userId) throw IllegalArgumentException("Report does not concern this user")
+    }
+
+    /** The audit details suffix for a linked report; empty without a link so existing audit text stays byte-identical. */
+    private fun reportLink(reportId: UUID?): String = if (reportId == null) "" else "; reportId=$reportId"
 
     private companion object {
         const val TARGET_USER = "USER"
