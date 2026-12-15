@@ -6,6 +6,7 @@ import com.catspell.api.admin.auth.TotpService
 import com.catspell.api.email.service.EmailResult
 import com.catspell.api.email.service.EmailSendStatus
 import com.catspell.api.email.service.EmailSender
+import com.catspell.api.moderation.triage.ReportTriageTestSupport
 import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.mockk
@@ -248,6 +249,14 @@ class AdminAuditIntegrationTest : BaseIntegrationTest() {
             )
             Prepared("/api/admin/photos/user/$photoId/remove", mapOf("reasonCode" to "INAPPROPRIATE_CONTENT"), photoId.toString()) {
                 "removed=${count("user_photos WHERE id = '$photoId' AND status = 'REMOVED'")}"
+            }
+        },
+        Entry("POST", "/api/admin/reports/{id}/claim", AdminAuditAction.REPORT_CLAIMED, "REPORT", 200) {
+            // A FRESH open report on every call: the test prepares once per rejected reason variant plus the accepted run.
+            val reported = seedUser("claim-reported-${++sequence}@example.com")
+            val reportId = ReportTriageTestSupport(jdbcTemplate).seedOpen(reported)
+            Prepared("/api/admin/reports/$reportId/claim", emptyMap(), reportId.toString()) {
+                jdbcTemplate.queryForList("SELECT t::text FROM reports t WHERE id = ?", String::class.java, reportId).joinToString()
             }
         }
     )

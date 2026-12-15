@@ -381,6 +381,12 @@ Every admin action that matters writes one row to `admin_audit_log` in the same 
 | `USER_BANNED` | An admin banned a user (`target_type` `USER`); `details` names the sanction id and reason code. A repeat ban of an already banned user writes no row |
 | `SANCTIONS_LIFTED` | An admin lifted every open sanction of a user (`target_type` `USER`); `reason` is the lift reason and `details` counts the lifted sanctions. A lift with nothing open writes no row |
 | `PHOTO_REMOVED` | An admin removed a photo (`target_type` `USER_PHOTO` or `CAT_PHOTO`, `target_id` the photo id); `details` names the owner user id and reason code. Removing an already removed photo writes no row |
+| `REPORT_CLAIMED` | An admin claimed an OPEN report (`target_type` `REPORT`, `target_id` the report id); `details` names the reported user id. A rejected claim (unknown report, report not open) writes no row |
+| `REPORT_RELEASED` | The claiming admin returned a report to OPEN (`target_type` `REPORT`, `target_id` the report id). A rejected release writes no row |
+| `REPORT_TAKEN_OVER` | An admin took over a claim older than the claim TTL (`target_type` `REPORT`, `target_id` the report id). A rejected takeover writes no row |
+| `REPORT_RESOLVED` | A claimed report was closed with an outcome (`target_type` `REPORT`, `target_id` the report id); one row per report, also for a bulk resolve. A rejected resolve writes no row |
+| `REPORT_DISMISSED` | A claimed report was closed with outcome `DISMISSED` (`target_type` `REPORT`, `target_id` the report id); one row per report. A rejected dismissal writes no row |
+| `REPORTER_REVEALED` | An admin looked up the reporter of one report (`target_type` `REPORT`, `target_id` the report id); `details` never carries the reporter identity. A rejected reveal writes no row |
 
 A rejected business action (a `409`, a validation `400`) rolls back and writes no row. A sign-in step that cannot name an account (an unparseable or expired challenge) writes no row either.
 

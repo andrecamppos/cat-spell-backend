@@ -1,0 +1,46 @@
+package com.catspell.api.admin.report
+
+import com.catspell.api.admin.audit.AdminRequestMetaResolver
+import com.catspell.api.admin.security.AdminPrincipal
+import jakarta.servlet.http.HttpServletRequest
+import jakarta.validation.Valid
+import org.springframework.http.ResponseEntity
+import org.springframework.security.core.annotation.AuthenticationPrincipal
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RestController
+import java.util.UUID
+
+/**
+ * Operator report triage (ADM-03, RPT-02). The access boundary is the admin JWT filter chain: a caller without a live
+ * admin session is rejected with the generic 401 before the body is read or validated. The acting admin is the
+ * authenticated [AdminPrincipal], never anything in the request. The reason is mandatory (D-16) and every call leaves
+ * exactly one audit row in the same transaction as the mutation. No response here names a reporter (D-14).
+ */
+@RestController
+@RequestMapping("/api/admin/reports")
+class AdminReportController(
+    private val reportTriageService: ReportTriageService,
+    private val metaResolver: AdminRequestMetaResolver
+) {
+
+    @PostMapping("/{id}/claim")
+    fun claim(
+        @PathVariable id: UUID,
+        @Valid @RequestBody body: ReportActionRequest,
+        @AuthenticationPrincipal principal: AdminPrincipal,
+        request: HttpServletRequest
+    ): ResponseEntity<ReportStateResponse> {
+        val result = reportTriageService.claim(
+            principal = principal,
+            reportId = id,
+            reason = body.reason!!.trim(),
+            meta = metaResolver.from(request)
+        )
+        return ResponseEntity.ok(
+            ReportStateResponse(result.reportId, result.status.name, result.claimedByAdminId, result.claimedAt)
+        )
+    }
+}
