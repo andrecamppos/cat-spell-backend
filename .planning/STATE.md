@@ -3,18 +3,18 @@ gsd_state_version: "1.0"
 milestone: v2.3
 milestone_name: Admin Moderation
 current_phase: 22
-current_phase_name: reports-triage
-status: "Phase 21 shipped — PR #24"
-stopped_at: Phase 22 context gathered
-last_updated: "2026-12-15T12:29:10.483Z"
+current_phase_name: Reports Triage
+status: executing
+stopped_at: Completed 22-01-PLAN.md
+last_updated: "2026-12-15T14:08:36.139Z"
 last_activity: 2026-12-15
-last_activity_desc: Phase 22 planning complete
-state_head: d8eac4d32f2fa1f4ab8e5238440110676a7713f0
+last_activity_desc: Phase 22 execution started
+state_head: 0ea746f11c5ec383c9f8df8495dd8f9ff354897b
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 41
-  completed_plans: 35
+  completed_plans: 36
   percent: 60
 ---
 
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 
 **Core value:** Cat-preferred discovery — cat cards for cat owners, human cards for cat lovers without cats.
-**Current focus:** Phase 21 — Admin Actions & User Notices
+**Current focus:** Phase 22 — Reports Triage
 
 ## Current Position
 
-Phase: 22 (reports-triage) — READY TO EXECUTE
-Plan: Not started
-Status: Phase 21 shipped — PR #24
-Last activity: 2026-12-15 — Phase 22 planning complete
+Phase: 22 (Reports Triage) — EXECUTING
+Plan: 2 of 6
+Status: Ready to execute
+Last activity: 2026-12-15 — Phase 22 execution started
 
 Progress: [██████░░░░] 60%
 
@@ -86,6 +86,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 21 P04 | 36 min | 3 tasks | 16 files |
 | Phase 21 P05 | 29 min | 3 tasks | 19 files |
 | Phase 21 P06 | 24 min | 3 tasks | 5 files |
+| Phase 22 P01 | 42 min | 3 tasks | 18 files |
 
 ## Accumulated Context
 
@@ -150,6 +151,8 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 21]: Sweeper takes the oldest 50 PENDING rows per photo type per run after a 120 s grace; permanently failing rows are retried first (documented limit)
 - [Phase 21]: Retention and illegal-content handling of quarantined originals is an open owner decision, documented in CONFIGURATION.md
 - [Phase 21]: 21-06: owner delete of a REMOVED photo answers 404 before any storage or row change and renumbering skips REMOVED rows; no read path needed a fix, the hidden-everywhere matrix with positive controls guards them
+- [Phase 22]: [22-01] Claim requires a mandatory reason; report state machine enforced by DB CHECKs (status, state, photo ref); reporter_id nullable ON DELETE SET NULL; all six report audit actions added up front so later plans never edit AdminAuditAction or the docs table
+- [Phase 22]: [22-01] Group queue sort sentinel is the fixed instant 9999-12-31T00:00:00Z (not infinity); four constant native SQL variants avoid untyped NULL parameters
 
 ### Pending Todos
 
@@ -181,9 +184,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-14T11:07:34.060Z
-Stopped at: Phase 22 context gathered
-Resume file: .planning/phases/22-reports-triage/22-CONTEXT.md
+Last session: 2026-12-15T14:08:35.452Z
+Stopped at: Completed 22-01-PLAN.md
+Resume file: None
 
 ---
 *Last updated: 2026-12-10 after v2.3 roadmap creation*
