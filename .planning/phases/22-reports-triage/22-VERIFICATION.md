@@ -1,7 +1,7 @@
 ---
 phase: 22-reports-triage
-verified: 2026-12-15T18:30:00Z
-status: human_needed
+verified: 2026-12-15T22:25:00Z
+status: passed
 score: 4/4 must-haves verified
 covered_files:
   - ".planning/phases/22-reports-triage/22-01-PLAN.md"
@@ -20,28 +20,40 @@ covered_files:
   - "src/main/kotlin/com/catspell/api/admin/report/ReportQueueQueryService.kt"
   - "src/main/kotlin/com/catspell/api/admin/report/ReportTriageService.kt"
   - "src/main/kotlin/com/catspell/api/admin/report/ReporterRevealService.kt"
+  - "src/main/kotlin/com/catspell/api/email/service/ReportEmailRenderer.kt"
   - "src/main/kotlin/com/catspell/api/moderation/controller/ReportController.kt"
+  - "src/main/kotlin/com/catspell/api/moderation/event/ReportEvents.kt"
   - "src/main/kotlin/com/catspell/api/moderation/model/ReportRepository.kt"
   - "src/main/kotlin/com/catspell/api/moderation/service/ReportService.kt"
   - "src/main/resources/db/migration/V30__reports_triage.sql"
-covered_digest: "v3:sha256:4ae30c2d12c0e2844720cc2ef030d2f0773959ddff56626f4f77d63a91910fc7"
+covered_digest: "v3:sha256:767f12457e79f0d250c83143759cad1fe6f8274bcaed09b86d8f5716b6bccdb4"
 behavior_unverified: 0
 overrides_applied: 0
-human_verification:
-  - test: "Decide whether the operator report email may keep pairing Report ID with Reporter ID (code review WR-01)"
-    expected: "Either drop reporterId from ReportEmailRenderer and ReportCreatedEvent, or record the decision explicitly against D-14/RPT-03 (the residual is currently documented in docs/CONFIGURATION.md line 271)"
-    why_human: "RPT-03 says the reporter identity is shown to admins only as an audited reveal. The operator mailbox receives report id plus reporter id with no REPORTER_REVEALED row. This is out-of-band, predates the phase (Phase 14) and is documented as an accepted residual, but it is a product and security decision, not something grep can settle."
-  - test: "Decide whether a victim who has been blocked by the photo owner, or a photo owned by a suspended or banned user, should be reportable (code review WR-03)"
-    expected: "Reporting such a photo either stays 404 (D-12 literal, current behavior) or is allowed through a one-directional block check"
-    why_human: "D-12 and plan truth 5 of 22-03 mandate InteractionPolicy.isHidden literally, so the code matches the plan. Whether that is the right safety behavior for ADM-07 is a product call."
+re_verification:
+  previous_status: human_needed
+  previous_score: 4/4
+  gaps_closed:
+    - "WR-01: operator report email paired Report ID with Reporter ID (fixed in e5ea548; reporterId removed from ReportCreatedEvent and ReportEmailRenderer; UAT test 1 passed)"
+    - "WR-03: photo-report reportability when blocked/restricted (UAT test 2 passed; D-12 behavior accepted)"
+  gaps_remaining: []
+  regressions: []
+advisory:
+  - finding: "WR-02: report details interpolated unescaped into the operator HTML email (pre-existing, Phase 14)"
+    category: security
+    reason: "Not a phase 22 must-have; hygiene follow-up recommended"
+    evidence_status: "none provided"
+  - finding: "WR-04: group keyset cursor sorts on mutable keys (open count, oldest open); under concurrent triage a group can be skipped or repeated"
+    category: other
+    reason: "Exactly-once paging is proven on a static set; documented guarantee is stronger than concurrent reality, narrow the wording"
+    evidence_status: "none provided"
 ---
 
 # Phase 22: Reports Triage Verification Report
 
 **Phase Goal:** Admins work user reports as a queue (grouped by reported user, filterable by status, claimable without collisions, closed with a recorded outcome), and users can report a specific photo into the same queue.
 **Verified:** 2026-12-15
-**Status:** human_needed (all four roadmap success criteria verified in code and by tests; two review warnings need an owner decision)
-**Re-verification:** No, initial verification
+**Status:** passed
+**Re-verification:** Yes. The prior report was `human_needed` with two human items (WR-01, WR-03). Commit e5ea548 then removed `reporterId` from the operator email and event, and `22-UAT.md` records both items as passed (2/2, 0 issues, gap G-22-1 resolved). Code-level facts below were re-checked today, not carried over.
 
 ## Goal Achievement
 
@@ -49,49 +61,43 @@ human_verification:
 
 | # | Truth | Status | Evidence |
 |---|-------|--------|----------|
-| 1 | Admin lists reports grouped by reported user, filters by OPEN / IN_REVIEW / RESOLVED; pre-existing reports show as OPEN | VERIFIED | `ReportGroupSql` aggregates `GROUP BY r.reported_id` with FILTER counts per status and an optional `HAVING ... status = :status`; `GET /api/admin/reports/groups` and `/groups/{reportedUserId}` in `AdminReportQueueController`; keyset on (-open_count, sort_at, reported_id). V30 adds `status NOT NULL DEFAULT 'OPEN'` plus `chk_reports_status`; `ReportsV30UpgradeTest` (5 tests) seeds rows at V29, migrates, asserts OPEN with no claim/outcome/photo. `ReportGroupListIntegrationTest` 15 tests pass. |
-| 2 | Admin can claim; two concurrent claims give exactly one winner; resolving records the action taken | VERIFIED | `ReportRepository.claim` is a single conditional `UPDATE ... WHERE id AND status = :from`; `ReportTriageService.claim` throws 409 `REPORT_NOT_OPEN` on 0 rows before any audit write. `ReportClaimRaceIntegrationTest` (concurrent claim: one winner, one audit row) passes in my run. Resolve stores outcome, optional `outcomeRefId`, reason, resolver, time, in `resolveAll` under `PESSIMISTIC_WRITE ORDER BY id`, validated before first write; `ReportOutcomeRefValidator` checks the reference against warning, sanction or removed photo. `ReportBulkResolveIntegrationTest` 9 tests pass. |
-| 3 | Admin can dismiss or bulk-resolve; reporter identity hidden by default and shown only via explicit reveal that writes an audit row | VERIFIED (with WR-01 caveat) | `dismiss` = resolve with `DISMISSED`, audited `REPORT_DISMISSED`; `bulkResolve` caps 1..100, distinct, all-or-nothing, one audit row per report. Reveal is `POST /{id}/reveal-reporter` in a separate controller, mandatory reason, `Cache-Control: no-store`, one `REPORTER_REVEALED` row per call, details `reporterDeleted=...` only. Grep of `src/main/kotlin/.../admin` finds the reporter relation read only in `ReporterRevealService`; the only other `reporter_id` hit is `COUNT(DISTINCT r.reporter_id)` in the group aggregate. `ReportReporterRevealIntegrationTest` 10 tests and the canary `ReportTriageEndToEndIntegrationTest` pass. See Human Verification item 1 for the operator email. |
-| 4 | User can report a specific photo (user or cat), and it appears in the same queue | VERIFIED | `POST /api/reports/photos` -> `ReportService.reportPhoto`: owner derived server-side from `findActiveOwnerId` (ACTIVE only), request type has no reported-user field, persists `Report(photoType, photoId, reported = owner, status OPEN)` so it groups under the owner in the same table and queries. Shares `reporterBuckets` with `report()`. `PhotoReportEndpointIntegrationTest` 7 tests pass; detail DTO exposes `photoType`/`photoId`. |
+| 1 | Admin lists reports grouped by reported user, filters by OPEN / IN_REVIEW / RESOLVED; pre-existing reports show as OPEN | VERIFIED | `ReportGroupSql.kt` aggregates `GROUP BY r.reported_id` with `COUNT(*) FILTER (WHERE r.status = ...)` per status and a `HAVING ... status = :status` filter; V30 migration adds `status` default `OPEN`; `ReportsV30UpgradeTest` (5) seeds pre-V30 rows, migrates, asserts OPEN; `ReportGroupListIntegrationTest` (15) pass. |
+| 2 | Admin can claim; two concurrent claims give exactly one winner; resolving records the action taken | VERIFIED | `ReportRepository.claim/release/takeover` are single conditional `UPDATE ... WHERE r.id = :id AND r.status = :from` statements; `ReportClaimRaceIntegrationTest` passes; resolve stores outcome/ref/reason/resolver/time; `ReportBulkResolveIntegrationTest` (9) pass. |
+| 3 | Admin can dismiss or bulk-resolve; reporter identity hidden by default and shown only via explicit reveal that writes an audit row | VERIFIED | Reveal is a separate `AdminReporterRevealController` (`Cache-Control: no-store`) over `ReporterRevealService`, which writes `REPORTER_REVEALED` each call; `ReportReporterRevealIntegrationTest` (10) and the canary `ReportTriageEndToEndIntegrationTest` pass. The out-of-band channel is now closed too: `grep reporterId` over `src/main` finds it only as a service/controller parameter, no longer in `ReportCreatedEvent` or `ReportEmailRenderer`; `PhotoReportEmailRendererTest` asserts neither HTML nor text body contains "Reporter". `docs/CONFIGURATION.md` states the operator email never names the reporter. |
+| 4 | User can report a specific photo (user or cat), and it appears in the same queue | VERIFIED | `POST /api/reports/photos` -> `ReportService.reportPhoto` derives the owner server-side, persists to the same `reports` table with `photoType`/`photoId`; `PhotoReportEndpointIntegrationTest` (7) pass. Visibility behavior (404 when the owner blocked the reporter or is restricted) was reviewed in UAT test 2 and accepted. |
 
-**Score:** 4/4 roadmap truths verified (0 behavior-unverified; the race and lock-order invariants are backed by passing named integration tests)
+**Score:** 4/4 truths verified (0 behavior-unverified; the claim-race and ordering invariants are backed by passing named integration tests)
 
-PLAN-level truths were also checked and hold: release and takeover (`ReportRepository.release/takeover`, TTL from `ReportClaimPolicy` with `require(> 0)` and default 240 in `application.yml`, cutoff from injected `Clock`), reason validation via `ReportActionRequest`, V30 CHECKs (`chk_reports_status`, `chk_reports_state`, `chk_reports_photo_ref`), `reporter_id` nullable with `ON DELETE SET NULL`, warn/suspend/ban `reportId` link with `requireReportAbout`, six audit actions in `AdminAuditAction`, ten openapi operations present, `AdminDocsConsistencyTest` (12 tests) passing.
+PLAN-level truths (release/takeover TTL, reason validation, V30 CHECKs, nullable `reporter_id`, warn/suspend/ban `reportId` link, audit actions, openapi operations) were verified in the prior pass and are exercised by the same green suites; none of the files changed by e5ea548 touch them.
 
 ### Required Artifacts
 
-| Artifact | Expected | Status | Details |
-|----------|----------|--------|---------|
-| `V30__reports_triage.sql` | status, claim, outcome, photo columns, CHECKs, nullable reporter, indexes | VERIFIED | Present, substantive, proven by Flyway upgrade test |
-| `ReportRepository.kt` | conditional claim/release/takeover UPDATEs, locked fetch | VERIFIED | `@Modifying` single-statement predicates; `findAllByIdForUpdate` ordered by id |
-| `ReportTriageService.kt` | audited claim, release, takeover, resolve, dismiss, bulk | VERIFIED | Audit via MANDATORY-propagation `AdminAuditService.record` after the guard |
-| `AdminReportController.kt`, `AdminReportQueueController.kt`, `AdminReporterRevealController.kt` | nine admin routes | VERIFIED | Under `/api/admin/**` (admin chain, `denyAll` on the user chain) |
-| `ReportGroupSql.kt`, `ReportQueueQueryService.kt` | constant native SQL, keyset paging | VERIFIED | Only constant fragments; values are bound parameters |
-| `ReportService.kt` / `ReportController.kt` | photo report path | VERIFIED | Wired, shared rate-limit bucket |
-| `docs/openapi.yaml`, `docs/CONFIGURATION.md` | operations, config, audit actions | VERIFIED | 10 operationIds present; docs consistency test green |
+| Artifact | Status | Details |
+|----------|--------|---------|
+| `V30__reports_triage.sql` | VERIFIED | present; proven by `ReportsV30UpgradeTest` |
+| `ReportRepository.kt` | VERIFIED | conditional claim/release/takeover updates |
+| `ReportTriageService.kt`, `ReporterRevealService.kt` | VERIFIED | audited triage and reveal |
+| `AdminReportController.kt`, `AdminReportQueueController.kt`, `AdminReporterRevealController.kt` | VERIFIED | admin routes under `/api/admin/**` |
+| `ReportGroupSql.kt`, `ReportQueueQueryService.kt` | VERIFIED | constant native SQL, bound parameters |
+| `ReportService.kt`, `ReportController.kt` | VERIFIED | photo path wired; `ReportCreatedEvent` constructed with the new signature at the single call site (line 117) |
+| `ReportEmailRenderer.kt`, `ReportEvents.kt` | VERIFIED | reporter removed (e5ea548); compiles and tests pass |
 
 ### Key Link Verification
 
-| From | To | Status | Details |
-|------|----|--------|---------|
-| Controllers | `ReportTriageService` / `ReporterRevealService` | WIRED | direct calls with `AdminPrincipal` from the JWT |
-| `ReportTriageService` | `AdminAuditService.record` | WIRED | same transaction, one row per success |
-| `ReportController.reportPhoto` | `ReportService.reportPhoto` -> `reports` table | WIRED | same table the queue reads |
-| `AdminModerationActions` | `reportRepository.findReportedUserId` | WIRED | `requireReportAbout` 404/400 |
+| From | To | Status |
+|------|----|--------|
+| Controllers | `ReportTriageService` / `ReporterRevealService` | WIRED |
+| `ReportTriageService` / `ReporterRevealService` | `AdminAuditService.record` | WIRED |
+| `ReportController.reportPhoto` | `ReportService.reportPhoto` -> `reports` table | WIRED |
+| `ReportService.persistAndNotify` | `ReportCreatedEvent` -> `ReportEmailRenderer` | WIRED (no reporter field) |
 
-### Data-Flow Trace (Level 4)
-
-| Artifact | Data | Source | Real data | Status |
-|----------|------|--------|-----------|--------|
-| group list | counts, sort keys | native aggregate over `reports` | yes | FLOWING |
-| user detail | report rows | JPQL on `Report` | yes | FLOWING |
-| reveal | reporter id/email/name | `Report.reporter` -> `UserRepository` + profile | yes | FLOWING |
-
-### Behavioral Spot-Checks (targeted, not the full suite)
+### Behavioral Spot-Checks
 
 | Behavior | Command | Result | Status |
 |----------|---------|--------|--------|
-| Claim race, V30 upgrade, e2e canary, reveal, photo endpoint, group list, docs consistency, bulk resolve | `./gradlew test --tests` on those 8 classes (fresh results in `build/test-results/test`, timestamps 2026-12-15) | 60 tests, 0 failures, 0 errors, 0 skipped | PASS |
+| 9 targeted classes (claim race, V30 upgrade, e2e canary, reveal, photo endpoint, group list, bulk resolve, docs consistency, email renderer) | `./gradlew test --tests ...` | BUILD SUCCESSFUL; 64 tests, 0 failures, 0 errors, 0 skipped | PASS |
+
+The full suite was not re-run here; the 22-06 executor's figure of 1248 tests / 0 failures is unverified by me.
 
 ### Probe Execution
 
@@ -99,38 +105,26 @@ Step 7c: SKIPPED (no probes declared by the phase).
 
 ### Requirements Coverage
 
-| Requirement | Source Plans | Description | Status | Evidence |
-|-------------|--------------|-------------|--------|----------|
-| ADM-03 | 22-01, 22-04, 22-06 | Grouped list, status filter, legacy -> OPEN | SATISFIED | V30 default + upgrade test; group SQL; list tests |
-| RPT-02 | 22-01, 22-02, 22-05, 22-06 | Atomic claim, resolve records action | SATISFIED | conditional UPDATE, race test, `outcome`/`outcomeRefId` stored |
-| RPT-03 | 22-05, 22-06 | Dismiss, bulk-resolve, audited reveal | SATISFIED in admin API; see WR-01 for the email channel | reveal service/tests; operator email residual |
-| ADM-07 | 22-03, 22-06 | Report a specific photo into same queue | SATISFIED | photo endpoint, same table; see WR-03 |
+| Requirement | Source Plans | Status | Evidence |
+|-------------|--------------|--------|----------|
+| ADM-03 | 22-01, 22-04, 22-06 | SATISFIED | V30 default OPEN + upgrade test; grouped/filtered list tests |
+| RPT-02 | 22-01, 22-02, 22-05, 22-06 | SATISFIED | atomic conditional UPDATE, race test, stored outcome |
+| RPT-03 | 22-05, 22-06 | SATISFIED | dismiss/bulk-resolve; audited reveal; operator email no longer carries reporter id |
+| ADM-07 | 22-03, 22-06 | SATISFIED | photo endpoint feeding the same table |
 
-All four IDs appear in plan frontmatter and in REQUIREMENTS.md (checked `[x]`, traceability table "Complete", Phase 22). No orphaned requirement IDs.
+All four IDs appear in PLAN frontmatter and in REQUIREMENTS.md (checked `[x]`, traceability "Complete", Phase 22). No orphaned IDs.
 
 ### Anti-Patterns Found
 
-No `TBD`/`FIXME`/`XXX` or stub patterns in the phase's main or test files (grep over `admin/report`, `moderation`, V30, `triage` tests returned nothing). No reporter field in any admin DTO.
-
-### Code Review Findings (22-REVIEW.md: 0 critical, 4 warning, 5 info), weighed against must-haves
-
-| ID | Finding | Effect on must-haves |
-|----|---------|----------------------|
-| WR-01 | `ReportEmailRenderer` (lines 28, 43) emails Report ID and Reporter ID together to `app.report.operator-email`; confirmed in code (`ReportCreatedEvent.reporterId` still present). No `REPORTER_REVEALED` row for this path. | The 22-06 canary truth is scoped to admin response bodies and `admin_audit_log` columns, so it holds. But RPT-03 ("shown to admins only as an audited reveal") and ROADMAP SC3 are weakened for anyone with the operator mailbox. The email predates the phase (Phase 14), and `docs/CONFIGURATION.md:271` documents it as an accepted residual. Not a gap in what was planned; flagged for owner decision. |
-| WR-02 | `details` interpolated unescaped into operator HTML email | Not a must-have; pre-existing; security hygiene fix recommended |
-| WR-03 | `isHidden` makes photo reports 404 when the owner blocked the reporter or the owner is restricted | Matches plan truth (D-12 literal, orchestrator resolution 4), so SC4 holds; harassment-victim reportability is a product decision |
-| WR-04 | Group keyset cursor sorts on mutable keys (open count, oldest open) | Truth "visits every group exactly once even through ties" holds on a static set (tested); under concurrent triage a group can be skipped or repeated. Documented guarantee is stronger than reality; recommend narrowing the wording |
-
-Info items IN-01 to IN-05 (doc wording on dismiss audit action, undercounted distinct reporters for deleted accounts, duplicated sentinel literal, redundant index, `IllegalStateException` mapped to 409) do not affect any must-have.
+None blocking. No `TBD`/`FIXME`/`XXX` markers or stubs in the phase's files. Advisory only: WR-02 (unescaped details in operator HTML email, pre-existing) and WR-04 (cursor stability under concurrent triage); neither affects a must-have.
 
 ### Human Verification Required
 
-1. **Operator email pairing report id with reporter id (WR-01).** Test: review whether `app.report.operator-email` should still receive `Reporter ID`. Expected: either remove it (drop `reporterId` from `ReportEmailRenderer` and `ReportCreatedEvent`, update the "Reporter anonymity" bullet) or accept it explicitly against D-14. Why human: security/product decision about an out-of-band channel that sidesteps the audited reveal.
-2. **Reportability of photos when the victim is blocked by the owner or the owner is sanctioned (WR-03).** Test: as user A blocked by user B, POST `/api/reports/photos` for B's active photo. Expected: today 404 "Photo not found" (per D-12); decide whether that is intended. Why human: product/safety policy.
+None. Both prior items are resolved via `22-UAT.md` (2 passed, 0 issues).
 
 ### Gaps Summary
 
-No must-have failed. All four ROADMAP success criteria and the PLAN-level truths are implemented, wired, and exercised by passing integration tests (60 targeted tests re-run today, 0 failures; the 22-06 executor's full-suite figure of 1248 tests / 0 failures was not re-run). Status is `human_needed` solely because two code-review warnings (WR-01, WR-03) bear on RPT-03 and ADM-07 intent and need an owner decision; WR-02 and WR-04 are recommended follow-ups.
+No gaps. All four ROADMAP success criteria and requirements ADM-03, RPT-02, RPT-03, ADM-07 are implemented, wired and exercised by passing tests; the only post-verification code change (e5ea548) was re-checked and its tests pass.
 
 ---
 
