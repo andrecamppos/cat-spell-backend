@@ -2,19 +2,19 @@
 gsd_state_version: "1.0"
 milestone: v2.3
 milestone_name: Admin Moderation
-current_phase: 22
-current_phase_name: Reports Triage
-status: "Phase 21 shipped — PR #24"
-stopped_at: Phase 21 complete, ready to plan Phase 22
-last_updated: "2026-12-14T10:53:39.188Z"
-last_activity: 2026-12-14
-state_head: c7cb824bbbea651557598ad043949b96d01df7be
+current_phase: 23
+current_phase_name: Photo Review Queue
+status: "Phase 22 shipped — PR #25"
+stopped_at: Phase 22 complete, ready to plan Phase 23
+last_updated: "2026-12-15T22:22:21.879Z"
+last_activity: 2026-12-15
+state_head: b03da870756188105093f14dc3c0f75d210d3fe8
 progress:
   total_phases: 5
-  completed_phases: 3
-  total_plans: 35
-  completed_plans: 35
-  percent: 13
+  completed_phases: 4
+  total_plans: 41
+  completed_plans: 41
+  percent: 17
 ---
 
 # Project State
@@ -24,16 +24,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 
 **Core value:** Cat-preferred discovery — cat cards for cat owners, human cards for cat lovers without cats.
-**Current focus:** Phase 21 — Admin Actions & User Notices
+**Current focus:** Phase 22 — Reports Triage
 
 ## Current Position
 
-Phase: 22 — Reports Triage
+Phase: 23 — Photo Review Queue
 Plan: Not started
-Status: Phase 21 shipped — PR #24
-Last activity: 2026-12-14
+Status: Phase 22 shipped — PR #25
+Last activity: 2026-12-15
 
-Progress: [█░░░░░░░░░] 13%
+Progress: [██░░░░░░░░] 17%
 
 ## Milestone History
 
@@ -85,6 +85,12 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 21 P04 | 36 min | 3 tasks | 16 files |
 | Phase 21 P05 | 29 min | 3 tasks | 19 files |
 | Phase 21 P06 | 24 min | 3 tasks | 5 files |
+| Phase 22 P01 | 42 min | 3 tasks | 18 files |
+| Phase 22 P02 | 75min | 3 tasks | 11 files |
+| Phase 22 P03 | 60min | 3 tasks | 10 files |
+| Phase 22 P04 | 39 min | 3 tasks | 5 files |
+| Phase 22 P05 | 40 min | 3 tasks | 12 files |
+| Phase 22 P06 | 69 min | 3 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -149,6 +155,18 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 21]: Sweeper takes the oldest 50 PENDING rows per photo type per run after a 120 s grace; permanently failing rows are retried first (documented limit)
 - [Phase 21]: Retention and illegal-content handling of quarantined originals is an open owner decision, documented in CONFIGURATION.md
 - [Phase 21]: 21-06: owner delete of a REMOVED photo answers 404 before any storage or row change and renumbering skips REMOVED rows; no read path needed a fix, the hidden-everywhere matrix with positive controls guards them
+- [Phase 22]: [22-01] Claim requires a mandatory reason; report state machine enforced by DB CHECKs (status, state, photo ref); reporter_id nullable ON DELETE SET NULL; all six report audit actions added up front so later plans never edit AdminAuditAction or the docs table
+- [Phase 22]: [22-01] Group queue sort sentinel is the fixed instant 9999-12-31T00:00:00Z (not infinity); four constant native SQL variants avoid untyped NULL parameters
+- [Phase 22]: 22-02: takeover stale cutoff comes from the injected Clock (claimed_at <= now - TTL); TTL app.report.claim-ttl-minutes default 240, fail-fast when not positive
+- [Phase 22]: 22-02: holder may take over its own stale claim (refreshes claimed_at, audited); release/takeover audit details name only the reported user id
+- [Phase 22]: 22-03: photo report reported user is the ACTIVE photo owner; hidden-pair check uses InteractionPolicy.isHidden literally so a suspended or banned owner's photos are 404 (D-12)
+- [Phase 22]: 22-03: user and photo reports share one per-reporter rate-limit bucket; every rejecting guard runs before the token is consumed
+- [Phase 22]: [22-04] Group cursor carries the exact sort key incl. the far-future sentinel; epoch micros computed from epochSecond/nano because ChronoUnit.MICROS.between overflows for year 9999
+- [Phase 22]: [22-04] Queue status/cursor validated before DB access with fixed-message 400s; group aggregates always cover all statuses, detail filter applies per report; display names, category counts and restricted set fetched once per page
+- [Phase 22]: [22-05] Resolve, dismiss and bulk share one locked path (ascending-id FOR UPDATE, validate every row and reference before the first write); unknown ids in bulk are the same 409 REPORT_NOT_RESOLVABLE, a single unknown id is 404
+- [Phase 22]: [22-05] Outcome references must belong to the reported user (WARNED need not carry the report id; PHOTO_REMOVED must be a REMOVED photo and for a photo report the report's own photo); warn, suspend and ban accept an optional validated reportId, a ban on an already banned user links nothing
+- [Phase 22]: Reporter reveal allowed for any signed-in admin on a report in any status without a claim; mandatory reason plus one identity-free audit row per call attribute every reveal
+- [Phase 22]: Reveal audit details carry only reporterDeleted=true|false; a deleted reporter still writes the row and answers 200 with reporter null
 
 ### Pending Todos
 
@@ -180,8 +198,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-13T18:32:49.326Z
-Stopped at: Phase 21 complete, ready to plan Phase 22
+Last session: 2026-12-15T18:08:08.572Z
+Stopped at: Phase 22 complete, ready to plan Phase 23
 Resume file: None
 
 ---

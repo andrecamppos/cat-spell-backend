@@ -10,9 +10,11 @@ import java.util.UUID
  */
 data class ReportCreatedEvent(
     val reportId: UUID,
-    val reporterId: UUID,
     val reportedId: UUID,
     val category: String,
     val details: String,
-    val createdAt: Instant
+    val createdAt: Instant,
+    /** `USER` or `CAT` for a photo report, null otherwise. Appended with a default so the positional contract is unchanged. */
+    val photoType: String? = null,
+    val photoId: UUID? = null
 )

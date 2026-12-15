@@ -50,7 +50,8 @@ class AdminModerationController(
             userId = id,
             reasonCode = body.reasonCode!!,
             reason = body.reason!!.trim(),
-            meta = metaResolver.from(request)
+            meta = metaResolver.from(request),
+            reportId = body.reportId
         )
         return ResponseEntity.ok(WarnUserResponse(result.warningId))
     }
@@ -68,7 +69,8 @@ class AdminModerationController(
             reasonCode = body.reasonCode!!,
             reason = body.reason!!.trim(),
             durationDays = body.durationDays!!,
-            meta = metaResolver.from(request)
+            meta = metaResolver.from(request),
+            reportId = body.reportId
         )
         return ResponseEntity.ok(SuspendUserResponse(result.sanctionId, result.endsAt))
     }
@@ -85,7 +87,8 @@ class AdminModerationController(
             userId = id,
             reasonCode = body.reasonCode!!,
             reason = body.reason!!.trim(),
-            meta = metaResolver.from(request)
+            meta = metaResolver.from(request),
+            reportId = body.reportId
         )
         return ResponseEntity.ok(BanUserResponse(result.sanctionId, result.applied))
     }

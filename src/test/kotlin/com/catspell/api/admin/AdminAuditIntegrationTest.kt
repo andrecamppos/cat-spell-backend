@@ -6,6 +6,7 @@ import com.catspell.api.admin.auth.TotpService
 import com.catspell.api.email.service.EmailResult
 import com.catspell.api.email.service.EmailSendStatus
 import com.catspell.api.email.service.EmailSender
+import com.catspell.api.moderation.triage.ReportTriageTestSupport
 import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.mockk
@@ -248,6 +249,67 @@ class AdminAuditIntegrationTest : BaseIntegrationTest() {
             )
             Prepared("/api/admin/photos/user/$photoId/remove", mapOf("reasonCode" to "INAPPROPRIATE_CONTENT"), photoId.toString()) {
                 "removed=${count("user_photos WHERE id = '$photoId' AND status = 'REMOVED'")}"
+            }
+        },
+        Entry("POST", "/api/admin/reports/{id}/claim", AdminAuditAction.REPORT_CLAIMED, "REPORT", 200) {
+            // A FRESH open report on every call: the test prepares once per rejected reason variant plus the accepted run.
+            val reported = seedUser("claim-reported-${++sequence}@example.com")
+            val reportId = ReportTriageTestSupport(jdbcTemplate).seedOpen(reported)
+            Prepared("/api/admin/reports/$reportId/claim", emptyMap(), reportId.toString()) {
+                jdbcTemplate.queryForList("SELECT t::text FROM reports t WHERE id = ?", String::class.java, reportId).joinToString()
+            }
+        },
+        Entry("POST", "/api/admin/reports/{id}/release", AdminAuditAction.REPORT_RELEASED, "REPORT", 200) {
+            // A FRESH report on every call, claimed by the acting admin so the release is allowed.
+            val reported = seedUser("release-reported-${++sequence}@example.com")
+            val reportId = ReportTriageTestSupport(jdbcTemplate).seedInReview(reported, acting.admin.id!!, support.clock.instant())
+            Prepared("/api/admin/reports/$reportId/release", emptyMap(), reportId.toString()) {
+                jdbcTemplate.queryForList("SELECT t::text FROM reports t WHERE id = ?", String::class.java, reportId).joinToString()
+            }
+        },
+        Entry("POST", "/api/admin/reports/{id}/takeover", AdminAuditAction.REPORT_TAKEN_OVER, "REPORT", 200) {
+            // A FRESH report claimed by ANOTHER admin 241 minutes ago, stale under the default 240 minute TTL.
+            val reported = seedUser("takeover-reported-${++sequence}@example.com")
+            val holder = newTarget("takeover-holder")
+            val claimedAt = support.clock.instant().minus(Duration.ofMinutes(241))
+            val reportId = ReportTriageTestSupport(jdbcTemplate).seedInReview(reported, holder, claimedAt)
+            Prepared("/api/admin/reports/$reportId/takeover", emptyMap(), reportId.toString()) {
+                jdbcTemplate.queryForList("SELECT t::text FROM reports t WHERE id = ?", String::class.java, reportId).joinToString()
+            }
+        },
+        Entry("POST", "/api/admin/reports/{id}/resolve", AdminAuditAction.REPORT_RESOLVED, "REPORT", 200) {
+            // A FRESH report claimed by the acting admin on every call, so the resolve is allowed.
+            val reported = seedUser("resolve-reported-${++sequence}@example.com")
+            val reportId = ReportTriageTestSupport(jdbcTemplate).seedInReview(reported, acting.admin.id!!, support.clock.instant())
+            Prepared("/api/admin/reports/$reportId/resolve", mapOf("outcome" to "NO_ACTION"), reportId.toString()) {
+                jdbcTemplate.queryForList("SELECT t::text FROM reports t WHERE id = ?", String::class.java, reportId).joinToString()
+            }
+        },
+        Entry("POST", "/api/admin/reports/{id}/dismiss", AdminAuditAction.REPORT_DISMISSED, "REPORT", 200) {
+            val reported = seedUser("dismiss-reported-${++sequence}@example.com")
+            val reportId = ReportTriageTestSupport(jdbcTemplate).seedInReview(reported, acting.admin.id!!, support.clock.instant())
+            Prepared("/api/admin/reports/$reportId/dismiss", emptyMap(), reportId.toString()) {
+                jdbcTemplate.queryForList("SELECT t::text FROM reports t WHERE id = ?", String::class.java, reportId).joinToString()
+            }
+        },
+        Entry("POST", "/api/admin/reports/bulk-resolve", AdminAuditAction.REPORT_RESOLVED, "REPORT", 200) {
+            // One FRESH claimed report per call; the bulk body carries a one-element id list so the target is that report.
+            val reported = seedUser("bulk-reported-${++sequence}@example.com")
+            val reportId = ReportTriageTestSupport(jdbcTemplate).seedInReview(reported, acting.admin.id!!, support.clock.instant())
+            Prepared(
+                "/api/admin/reports/bulk-resolve",
+                mapOf("reportIds" to listOf(reportId), "outcome" to "NO_ACTION"),
+                reportId.toString()
+            ) {
+                jdbcTemplate.queryForList("SELECT t::text FROM reports t WHERE id = ?", String::class.java, reportId).joinToString()
+            }
+        },
+        Entry("POST", "/api/admin/reports/{id}/reveal-reporter", AdminAuditAction.REPORTER_REVEALED, "REPORT", 200) {
+            // A FRESH report (any state, reporter seeded by the support class) on every call.
+            val reported = seedUser("reveal-reported-${++sequence}@example.com")
+            val reportId = ReportTriageTestSupport(jdbcTemplate).seedOpen(reported)
+            Prepared("/api/admin/reports/$reportId/reveal-reporter", emptyMap(), reportId.toString()) {
+                jdbcTemplate.queryForList("SELECT t::text FROM reports t WHERE id = ?", String::class.java, reportId).joinToString()
             }
         }
     )

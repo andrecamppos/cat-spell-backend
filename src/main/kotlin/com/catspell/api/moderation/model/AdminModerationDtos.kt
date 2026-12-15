@@ -18,7 +18,10 @@ data class WarnUserRequest(
 
     @field:NotBlank
     @field:Size(max = 1000)
-    val reason: String? = null
+    val reason: String? = null,
+
+    /** Optional link to the report this action answers; it must be a report about the target user (validated server-side). */
+    val reportId: UUID? = null
 )
 
 /** The id of the warning row that was appended. */
@@ -40,7 +43,10 @@ data class SuspendUserRequest(
     @field:NotNull
     @field:Min(1)
     @field:Max(365)
-    val durationDays: Int? = null
+    val durationDays: Int? = null,
+
+    /** Optional link to the report this action answers; it must be a report about the target user (validated server-side). */
+    val reportId: UUID? = null
 )
 
 /** The suspension row that was appended and the instant it ends (injected clock plus the requested days). */
@@ -53,7 +59,10 @@ data class BanUserRequest(
 
     @field:NotBlank
     @field:Size(max = 1000)
-    val reason: String? = null
+    val reason: String? = null,
+
+    /** Optional link to the report this action answers; it must be a report about the target user (validated server-side). */
+    val reportId: UUID? = null
 )
 
 /** The BAN row id; [applied] is false when the user was already banned and nothing was written (A2). */

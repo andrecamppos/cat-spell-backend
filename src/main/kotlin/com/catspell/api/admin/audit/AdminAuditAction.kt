@@ -6,7 +6,10 @@ enum class AdminAuditOutcome {
     FAILURE
 }
 
-/** Every audited admin action in Phase 19. Stored by `.name` in `admin_audit_log.action`. */
+/**
+ * Every audited admin action. Phase 19 added the account and operator actions, Phase 21 the moderation actions and
+ * Phase 22 the report triage actions. Stored by `.name` in `admin_audit_log.action`.
+ */
 enum class AdminAuditAction {
     ADMIN_LOGIN_SUCCESS,
     ADMIN_LOGIN_FAILED,
@@ -30,5 +33,11 @@ enum class AdminAuditAction {
     USER_SUSPENDED,
     USER_BANNED,
     SANCTIONS_LIFTED,
-    PHOTO_REMOVED
+    PHOTO_REMOVED,
+    REPORT_CLAIMED,
+    REPORT_RELEASED,
+    REPORT_TAKEN_OVER,
+    REPORT_RESOLVED,
+    REPORT_DISMISSED,
+    REPORTER_REVEALED
 }

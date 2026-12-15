@@ -54,6 +54,7 @@ app:
   confirm-email-change-url: ${CONFIRM_EMAIL_CHANGE_URL:catspell://confirm-email-change}
   report:
     operator-email: ${REPORT_OPERATOR_EMAIL:ops@catspell.example}
+    claim-ttl-minutes: ${REPORT_CLAIM_TTL_MINUTES:240}   # a claim at least this many minutes old can be taken over by any admin; must be greater than zero
   moderation:
     appeal-email: ${MODERATION_APPEAL_EMAIL:}   # support address named in every moderation notice; NO default, startup fails when blank or not an email address
   photos:
