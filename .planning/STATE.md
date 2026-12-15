@@ -5,16 +5,16 @@ milestone_name: Admin Moderation
 current_phase: 22
 current_phase_name: Reports Triage
 status: executing
-stopped_at: Completed 22-02-PLAN.md
-last_updated: "2026-12-15T14:48:08.374Z"
+stopped_at: Completed 22-03-PLAN.md
+last_updated: "2026-12-15T15:36:22.686Z"
 last_activity: 2026-12-15
 last_activity_desc: Phase 22 execution started
-state_head: 6df5ebcfa4c9b173cbeaef682d05f786ba97f3fb
+state_head: 48c5ec467154ea279b64e2e9b9ed8673994c3eca
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 41
-  completed_plans: 37
+  completed_plans: 38
   percent: 60
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 ## Current Position
 
 Phase: 22 (Reports Triage) — EXECUTING
-Plan: 3 of 6
+Plan: 4 of 6
 Status: Ready to execute
 Last activity: 2026-12-15 — Phase 22 execution started
 
@@ -88,6 +88,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 21 P06 | 24 min | 3 tasks | 5 files |
 | Phase 22 P01 | 42 min | 3 tasks | 18 files |
 | Phase 22 P02 | 75min | 3 tasks | 11 files |
+| Phase 22 P03 | 60min | 3 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -156,6 +157,8 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 22]: [22-01] Group queue sort sentinel is the fixed instant 9999-12-31T00:00:00Z (not infinity); four constant native SQL variants avoid untyped NULL parameters
 - [Phase 22]: 22-02: takeover stale cutoff comes from the injected Clock (claimed_at <= now - TTL); TTL app.report.claim-ttl-minutes default 240, fail-fast when not positive
 - [Phase 22]: 22-02: holder may take over its own stale claim (refreshes claimed_at, audited); release/takeover audit details name only the reported user id
+- [Phase 22]: 22-03: photo report reported user is the ACTIVE photo owner; hidden-pair check uses InteractionPolicy.isHidden literally so a suspended or banned owner's photos are 404 (D-12)
+- [Phase 22]: 22-03: user and photo reports share one per-reporter rate-limit bucket; every rejecting guard runs before the token is consumed
 
 ### Pending Todos
 
@@ -187,8 +190,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-15T14:48:07.869Z
-Stopped at: Completed 22-02-PLAN.md
+Last session: 2026-12-15T15:36:22.093Z
+Stopped at: Completed 22-03-PLAN.md
 Resume file: None
 
 ---
