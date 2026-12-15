@@ -5,16 +5,16 @@ milestone_name: Admin Moderation
 current_phase: 22
 current_phase_name: Reports Triage
 status: executing
-stopped_at: Completed 22-01-PLAN.md
-last_updated: "2026-12-15T14:08:36.139Z"
+stopped_at: Completed 22-02-PLAN.md
+last_updated: "2026-12-15T14:48:08.374Z"
 last_activity: 2026-12-15
 last_activity_desc: Phase 22 execution started
-state_head: 0ea746f11c5ec383c9f8df8495dd8f9ff354897b
+state_head: 6df5ebcfa4c9b173cbeaef682d05f786ba97f3fb
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 41
-  completed_plans: 36
+  completed_plans: 37
   percent: 60
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 ## Current Position
 
 Phase: 22 (Reports Triage) — EXECUTING
-Plan: 2 of 6
+Plan: 3 of 6
 Status: Ready to execute
 Last activity: 2026-12-15 — Phase 22 execution started
 
@@ -87,6 +87,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 21 P05 | 29 min | 3 tasks | 19 files |
 | Phase 21 P06 | 24 min | 3 tasks | 5 files |
 | Phase 22 P01 | 42 min | 3 tasks | 18 files |
+| Phase 22 P02 | 75min | 3 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -153,6 +154,8 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 21]: 21-06: owner delete of a REMOVED photo answers 404 before any storage or row change and renumbering skips REMOVED rows; no read path needed a fix, the hidden-everywhere matrix with positive controls guards them
 - [Phase 22]: [22-01] Claim requires a mandatory reason; report state machine enforced by DB CHECKs (status, state, photo ref); reporter_id nullable ON DELETE SET NULL; all six report audit actions added up front so later plans never edit AdminAuditAction or the docs table
 - [Phase 22]: [22-01] Group queue sort sentinel is the fixed instant 9999-12-31T00:00:00Z (not infinity); four constant native SQL variants avoid untyped NULL parameters
+- [Phase 22]: 22-02: takeover stale cutoff comes from the injected Clock (claimed_at <= now - TTL); TTL app.report.claim-ttl-minutes default 240, fail-fast when not positive
+- [Phase 22]: 22-02: holder may take over its own stale claim (refreshes claimed_at, audited); release/takeover audit details name only the reported user id
 
 ### Pending Todos
 
@@ -184,8 +187,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-15T14:08:35.452Z
-Stopped at: Completed 22-01-PLAN.md
+Last session: 2026-12-15T14:48:07.869Z
+Stopped at: Completed 22-02-PLAN.md
 Resume file: None
 
 ---
