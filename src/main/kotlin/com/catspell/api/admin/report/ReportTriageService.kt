@@ -151,6 +151,38 @@ class ReportTriageService(
     }
 
     /**
+     * Dismisses one report (D-02): resolve with the DISMISSED outcome and no reference. Dismiss is an outcome, never a
+     * fourth status, so the report ends RESOLVED and the audit row is `REPORT_DISMISSED`. The same claim rules and the same
+     * 404 and 409 answers as [resolve] apply.
+     */
+    @Transactional
+    fun dismiss(principal: AdminPrincipal, reportId: UUID, reason: String, meta: AdminRequestMeta): ReportResolveResult =
+        resolve(principal, reportId, ReportOutcome.DISMISSED, null, reason, meta)
+
+    /**
+     * Closes up to [MAX_BULK_RESOLVE] reports with one [outcome] and one reason, all or nothing (D-03). A null element, a
+     * duplicate id or a list outside 1 to 100 ids is a 400 before any lock is taken. Every row is then locked in ascending
+     * id order and validated before the first write, so one unknown, not-in-review or foreign-claimed id fails the whole
+     * call with a 409 `REPORT_NOT_RESOLVABLE` and resolves nothing. One audit row per report. Returns the sorted ids.
+     */
+    @Transactional
+    fun bulkResolve(
+        principal: AdminPrincipal,
+        reportIds: List<UUID?>,
+        outcome: ReportOutcome,
+        outcomeRefId: UUID?,
+        reason: String,
+        meta: AdminRequestMeta
+    ): List<UUID> {
+        if (reportIds.any { it == null }) throw IllegalArgumentException("reportIds must not contain null")
+        val ids = reportIds.filterNotNull()
+        if (ids.size != ids.toSet().size) throw IllegalArgumentException("reportIds must be distinct")
+        if (ids.isEmpty() || ids.size > MAX_BULK_RESOLVE) throw IllegalArgumentException("reportIds must contain 1 to $MAX_BULK_RESOLVE ids")
+        resolveAll(principal, ids, outcome, outcomeRefId, reason, meta, bulk = true)
+        return ids.sorted()
+    }
+
+    /**
      * The single locked path shared by single and bulk resolve (D-03, D-04). Every check happens before the first mutation:
      * the reference rule, then the rows are locked in ascending id order (never in caller order, so overlapping calls cannot
      * deadlock), then every row must be IN_REVIEW and claimed by the caller, then the reference must match every row. A
@@ -222,6 +254,7 @@ class ReportTriageService(
         const val CODE_NOT_IN_REVIEW = "REPORT_NOT_IN_REVIEW"
         const val CODE_CLAIM_NOT_STALE = "REPORT_CLAIM_NOT_STALE"
         const val CODE_NOT_RESOLVABLE = "REPORT_NOT_RESOLVABLE"
+        const val MAX_BULK_RESOLVE = 100
         private const val MAX_LISTED_IDS = 20
     }
 }

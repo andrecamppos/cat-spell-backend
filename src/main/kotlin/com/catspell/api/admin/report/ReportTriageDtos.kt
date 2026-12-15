@@ -2,6 +2,7 @@ package com.catspell.api.admin.report
 
 import com.catspell.api.moderation.model.ReportOutcome
 import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.NotEmpty
 import jakarta.validation.constraints.NotNull
 import jakarta.validation.constraints.Size
 import java.time.Instant
@@ -41,6 +42,33 @@ data class ResolveReportResponse(
     val outcome: String,
     val outcomeRefId: UUID?,
     val resolvedAt: Instant
+)
+
+/**
+ * Close many claimed reports with one outcome and one reason, all or nothing (D-03). The list is nullable with a default so
+ * a missing value is a 400; its elements are nullable so a null element is rejected by the service, not by deserialization.
+ * No reporter field (D-14).
+ */
+data class BulkResolveReportsRequest(
+    @field:NotEmpty
+    @field:Size(max = 100)
+    val reportIds: List<UUID?>? = null,
+
+    @field:NotNull
+    val outcome: ReportOutcome? = null,
+
+    val outcomeRefId: UUID? = null,
+
+    @field:NotBlank
+    @field:Size(max = 1000)
+    val reason: String? = null
+)
+
+/** The reports a bulk call closed: how many, which (sorted ids) and the shared outcome. Carries no reporter data (D-14). */
+data class BulkResolveReportsResponse(
+    val resolvedCount: Int,
+    val reportIds: List<UUID>,
+    val outcome: String
 )
 
 /** The report after a state change: its status and the current claim, if any. Carries no reporter data (D-14). */

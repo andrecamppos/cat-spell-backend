@@ -284,6 +284,25 @@ class AdminAuditIntegrationTest : BaseIntegrationTest() {
             Prepared("/api/admin/reports/$reportId/resolve", mapOf("outcome" to "NO_ACTION"), reportId.toString()) {
                 jdbcTemplate.queryForList("SELECT t::text FROM reports t WHERE id = ?", String::class.java, reportId).joinToString()
             }
+        },
+        Entry("POST", "/api/admin/reports/{id}/dismiss", AdminAuditAction.REPORT_DISMISSED, "REPORT", 200) {
+            val reported = seedUser("dismiss-reported-${++sequence}@example.com")
+            val reportId = ReportTriageTestSupport(jdbcTemplate).seedInReview(reported, acting.admin.id!!, support.clock.instant())
+            Prepared("/api/admin/reports/$reportId/dismiss", emptyMap(), reportId.toString()) {
+                jdbcTemplate.queryForList("SELECT t::text FROM reports t WHERE id = ?", String::class.java, reportId).joinToString()
+            }
+        },
+        Entry("POST", "/api/admin/reports/bulk-resolve", AdminAuditAction.REPORT_RESOLVED, "REPORT", 200) {
+            // One FRESH claimed report per call; the bulk body carries a one-element id list so the target is that report.
+            val reported = seedUser("bulk-reported-${++sequence}@example.com")
+            val reportId = ReportTriageTestSupport(jdbcTemplate).seedInReview(reported, acting.admin.id!!, support.clock.instant())
+            Prepared(
+                "/api/admin/reports/bulk-resolve",
+                mapOf("reportIds" to listOf(reportId), "outcome" to "NO_ACTION"),
+                reportId.toString()
+            ) {
+                jdbcTemplate.queryForList("SELECT t::text FROM reports t WHERE id = ?", String::class.java, reportId).joinToString()
+            }
         }
     )
 

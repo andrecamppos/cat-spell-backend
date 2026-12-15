@@ -67,6 +67,28 @@ class AdminReportController(
             )
         )
 
+    @PostMapping("/{id}/dismiss")
+    fun dismiss(
+        @PathVariable id: UUID,
+        @Valid @RequestBody body: ReportActionRequest,
+        @AuthenticationPrincipal principal: AdminPrincipal,
+        request: HttpServletRequest
+    ): ResponseEntity<ResolveReportResponse> =
+        respond(reportTriageService.dismiss(principal, id, body.reason!!.trim(), metaResolver.from(request)))
+
+    @PostMapping("/bulk-resolve")
+    fun bulkResolve(
+        @Valid @RequestBody body: BulkResolveReportsRequest,
+        @AuthenticationPrincipal principal: AdminPrincipal,
+        request: HttpServletRequest
+    ): ResponseEntity<BulkResolveReportsResponse> {
+        val outcome = body.outcome!!
+        val ids = reportTriageService.bulkResolve(
+            principal, body.reportIds!!, outcome, body.outcomeRefId, body.reason!!.trim(), metaResolver.from(request)
+        )
+        return ResponseEntity.ok(BulkResolveReportsResponse(ids.size, ids, outcome.name))
+    }
+
     private fun respond(result: ReportResolveResult): ResponseEntity<ResolveReportResponse> =
         ResponseEntity.ok(
             ResolveReportResponse(result.reportId, ReportStatus.RESOLVED.name, result.outcome.name, result.outcomeRefId, result.resolvedAt)

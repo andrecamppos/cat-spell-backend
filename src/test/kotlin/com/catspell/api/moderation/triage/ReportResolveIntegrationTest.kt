@@ -253,6 +253,58 @@ class ReportResolveIntegrationTest : BaseIntegrationTest() {
         }
     }
 
+    // ---- dismiss ----
+
+    @Test
+    fun `dismiss ends RESOLVED with outcome DISMISSED and writes one REPORT_DISMISSED row`() {
+        val reportId = claimedByFirst()
+
+        val response = act("dismiss", reportId, mapOf("reason" to "Not a violation")).andExpect(status().isOk).andReturn()
+        val body = objectMapper.readTree(response.response.contentAsString)
+
+        assertEquals("RESOLVED", body["status"].asText())
+        assertEquals("DISMISSED", body["outcome"].asText())
+        val row = triage.reportRow(reportId)
+        assertEquals("RESOLVED", row["status"])
+        assertEquals("DISMISSED", row["outcome"])
+        assertEquals("Not a violation", row["resolution_reason"])
+        assertEquals(1, triage.auditRows("REPORT_DISMISSED").size)
+        assertEquals(0, triage.auditRows("REPORT_RESOLVED").size)
+    }
+
+    @Test
+    fun `resolve with outcome DISMISSED behaves like dismiss`() {
+        val reportId = claimedByFirst()
+
+        resolve(reportId, mapOf("outcome" to "DISMISSED", "reason" to "Not a violation")).andExpect(status().isOk)
+
+        assertEquals("DISMISSED", triage.reportRow(reportId)["outcome"])
+        assertEquals(1, triage.auditRows("REPORT_DISMISSED").size)
+        assertEquals(0, triage.auditRows("REPORT_RESOLVED").size)
+    }
+
+    @Test
+    fun `dismiss refusals are 400 409 and 404 and the status column only holds the three known values`() {
+        val reportId = claimedByFirst()
+        val foreign = triage.seedInReview(reportedId, second.admin.id!!, ADMIN_TEST_ANCHOR)
+        val open = triage.seedOpen(reportedId)
+
+        act("dismiss", reportId, emptyMap()).andExpect(status().isBadRequest)
+        act("dismiss", foreign, mapOf("reason" to "not mine"))
+            .andExpect(status().isConflict).andExpect(jsonPath("$.code").value("REPORT_NOT_RESOLVABLE"))
+        act("dismiss", open, mapOf("reason" to "still open"))
+            .andExpect(status().isConflict).andExpect(jsonPath("$.code").value("REPORT_NOT_RESOLVABLE"))
+        act("dismiss", UUID.randomUUID(), mapOf("reason" to "nobody")).andExpect(status().isNotFound)
+        assertEquals(0, triage.auditCount(), "refusals write no audit row")
+        act("dismiss", reportId, mapOf("reason" to "ok")).andExpect(status().isOk)
+
+        assertEquals(
+            0,
+            jdbcTemplate.queryForObject("SELECT COUNT(*) FROM reports WHERE status NOT IN ('OPEN', 'IN_REVIEW', 'RESOLVED')", Int::class.java)
+        )
+        assertEquals(1, triage.auditCount())
+    }
+
     private companion object {
         const val CANARY_EMAIL = "canary-reporter-5f3a@example.com"
     }
