@@ -27,10 +27,10 @@
 
 ### Reports Triage (RPT)
 
-- [ ] **ADM-03**: Admin can list reports grouped by reported user and filter by status (`OPEN`, `IN_REVIEW`, `RESOLVED`). Legacy reports become `OPEN`.
+- [x] **ADM-03**: Admin can list reports grouped by reported user and filter by status (`OPEN`, `IN_REVIEW`, `RESOLVED`). Legacy reports become `OPEN`.
 - [x] **RPT-02**: Admin can claim a report atomically so two admins cannot take the same item. Resolving a report records the action taken.
-- [ ] **RPT-03**: Admin can dismiss or bulk-resolve reports. The reporter's identity is shown to admins only as an audited reveal.
-- [ ] **ADM-07**: A user can report a specific photo (user or cat), feeding the same queue.
+- [x] **RPT-03**: Admin can dismiss or bulk-resolve reports. The reporter's identity is shown to admins only as an audited reveal.
+- [x] **ADM-07**: A user can report a specific photo (user or cat), feeding the same queue.
 
 ### Photo Moderation (PHOTO)
 
@@ -86,10 +86,10 @@
 | PHOTO-04 | Phase 21 | Complete |
 | ADM-06 | Phase 21 | Complete |
 | NOTE-02 | Phase 21 | Complete |
-| ADM-03 | Phase 22 | Pending |
+| ADM-03 | Phase 22 | Complete |
 | RPT-02 | Phase 22 | Complete |
-| RPT-03 | Phase 22 | Pending |
-| ADM-07 | Phase 22 | Pending |
+| RPT-03 | Phase 22 | Complete |
+| ADM-07 | Phase 22 | Complete |
 | ADM-02 | Phase 23 | Pending |
 | PHOTO-02 | Phase 23 | Pending |
 

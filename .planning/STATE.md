@@ -4,17 +4,17 @@ milestone: v2.3
 milestone_name: Admin Moderation
 current_phase: 22
 current_phase_name: Reports Triage
-status: executing
-stopped_at: Completed 22-05-PLAN.md
-last_updated: "2026-12-15T16:59:43.433Z"
+status: verifying
+stopped_at: Completed 22-06-PLAN.md
+last_updated: "2026-12-15T18:08:09.138Z"
 last_activity: 2026-12-15
 last_activity_desc: Phase 22 execution started
-state_head: 0cbbb4b62260c35a83de7cc53f63a88db4bb3346
+state_head: 11e9bd892f109ae18d42bcb074471f414e4472a7
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 41
-  completed_plans: 40
+  completed_plans: 41
   percent: 60
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 
 Phase: 22 (Reports Triage) — EXECUTING
 Plan: 6 of 6
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-15 — Phase 22 execution started
 
 Progress: [██████░░░░] 60%
@@ -91,6 +91,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 22 P03 | 60min | 3 tasks | 10 files |
 | Phase 22 P04 | 39 min | 3 tasks | 5 files |
 | Phase 22 P05 | 40 min | 3 tasks | 12 files |
+| Phase 22 P06 | 69 min | 3 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -165,6 +166,8 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 22]: [22-04] Queue status/cursor validated before DB access with fixed-message 400s; group aggregates always cover all statuses, detail filter applies per report; display names, category counts and restricted set fetched once per page
 - [Phase 22]: [22-05] Resolve, dismiss and bulk share one locked path (ascending-id FOR UPDATE, validate every row and reference before the first write); unknown ids in bulk are the same 409 REPORT_NOT_RESOLVABLE, a single unknown id is 404
 - [Phase 22]: [22-05] Outcome references must belong to the reported user (WARNED need not carry the report id; PHOTO_REMOVED must be a REMOVED photo and for a photo report the report's own photo); warn, suspend and ban accept an optional validated reportId, a ban on an already banned user links nothing
+- [Phase 22]: Reporter reveal allowed for any signed-in admin on a report in any status without a claim; mandatory reason plus one identity-free audit row per call attribute every reveal
+- [Phase 22]: Reveal audit details carry only reporterDeleted=true|false; a deleted reporter still writes the row and answers 200 with reporter null
 
 ### Pending Todos
 
@@ -196,8 +199,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-15T16:59:42.962Z
-Stopped at: Completed 22-05-PLAN.md
+Last session: 2026-12-15T18:08:08.572Z
+Stopped at: Completed 22-06-PLAN.md
 Resume file: None
 
 ---
