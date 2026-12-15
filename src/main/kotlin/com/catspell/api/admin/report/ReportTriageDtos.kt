@@ -1,6 +1,8 @@
 package com.catspell.api.admin.report
 
+import com.catspell.api.moderation.model.ReportOutcome
 import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.NotNull
 import jakarta.validation.constraints.Size
 import java.time.Instant
 import java.util.UUID
@@ -14,6 +16,31 @@ data class ReportActionRequest(
     @field:NotBlank
     @field:Size(max = 1000)
     val reason: String? = null
+)
+
+/**
+ * Resolve one claimed report with a recorded outcome (RPT-02, D-01). Every field is nullable with a default so a missing
+ * value becomes a validation 400, not a deserialization failure. [outcomeRefId] is an optional link to the warning,
+ * sanction or photo the admin created through the Phase 21 routes; it is validated server-side. No reporter field (D-14).
+ */
+data class ResolveReportRequest(
+    @field:NotNull
+    val outcome: ReportOutcome? = null,
+
+    val outcomeRefId: UUID? = null,
+
+    @field:NotBlank
+    @field:Size(max = 1000)
+    val reason: String? = null
+)
+
+/** The report after a resolve or dismiss: always RESOLVED, with the stored outcome. Carries no reporter data (D-14). */
+data class ResolveReportResponse(
+    val reportId: UUID,
+    val status: String,
+    val outcome: String,
+    val outcomeRefId: UUID?,
+    val resolvedAt: Instant
 )
 
 /** The report after a state change: its status and the current claim, if any. Carries no reporter data (D-14). */

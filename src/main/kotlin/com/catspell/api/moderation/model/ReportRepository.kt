@@ -1,6 +1,8 @@
 package com.catspell.api.moderation.model
 
+import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
@@ -62,6 +64,16 @@ interface ReportRepository : JpaRepository<Report, UUID> {
         @Param("cutoff") cutoff: Instant,
         @Param("inReview") inReview: ReportStatus
     ): Int
+
+    /**
+     * Loads every report whose id is in [ids] under a pessimistic write lock, ordered by id ascending. Rows are locked in
+     * ascending id order, so two overlapping bulk calls that list the same ids in opposite order wait for each other
+     * instead of deadlocking (RESEARCH Pattern 2). Rows that do not exist are simply absent from the result. Needs a
+     * caller-provided read-write transaction.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM Report r WHERE r.id IN :ids ORDER BY r.id")
+    fun findAllByIdForUpdate(@Param("ids") ids: Collection<UUID>): List<Report>
 
     /** The status of one report, or null when the report does not exist. */
     @Query("SELECT r.status FROM Report r WHERE r.id = :id")

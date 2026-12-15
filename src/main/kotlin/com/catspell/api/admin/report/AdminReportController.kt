@@ -2,6 +2,7 @@ package com.catspell.api.admin.report
 
 import com.catspell.api.admin.audit.AdminRequestMetaResolver
 import com.catspell.api.admin.security.AdminPrincipal
+import com.catspell.api.moderation.model.ReportStatus
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
 import org.springframework.http.ResponseEntity
@@ -52,6 +53,24 @@ class AdminReportController(
         request: HttpServletRequest
     ): ResponseEntity<ReportStateResponse> =
         respond(reportTriageService.takeOver(principal, id, body.reason!!.trim(), metaResolver.from(request)))
+
+    @PostMapping("/{id}/resolve")
+    fun resolve(
+        @PathVariable id: UUID,
+        @Valid @RequestBody body: ResolveReportRequest,
+        @AuthenticationPrincipal principal: AdminPrincipal,
+        request: HttpServletRequest
+    ): ResponseEntity<ResolveReportResponse> =
+        respond(
+            reportTriageService.resolve(
+                principal, id, body.outcome!!, body.outcomeRefId, body.reason!!.trim(), metaResolver.from(request)
+            )
+        )
+
+    private fun respond(result: ReportResolveResult): ResponseEntity<ResolveReportResponse> =
+        ResponseEntity.ok(
+            ResolveReportResponse(result.reportId, ReportStatus.RESOLVED.name, result.outcome.name, result.outcomeRefId, result.resolvedAt)
+        )
 
     private fun respond(result: ReportStateResult): ResponseEntity<ReportStateResponse> =
         ResponseEntity.ok(ReportStateResponse(result.reportId, result.status.name, result.claimedByAdminId, result.claimedAt))

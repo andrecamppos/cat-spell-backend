@@ -7,6 +7,7 @@ import com.catspell.api.admin.audit.AdminRequestMeta
 import com.catspell.api.admin.security.AdminPrincipal
 import com.catspell.api.common.exception.AdminConflictException
 import com.catspell.api.common.exception.ResourceNotFoundException
+import com.catspell.api.moderation.model.ReportOutcome
 import com.catspell.api.moderation.model.ReportRepository
 import com.catspell.api.moderation.model.ReportStatus
 import org.springframework.stereotype.Service
@@ -23,6 +24,14 @@ data class ReportStateResult(
     val claimedAt: Instant?
 )
 
+/** Result of a resolve or dismiss: the report, the stored outcome and reference, and the injected-clock resolution time. */
+data class ReportResolveResult(
+    val reportId: UUID,
+    val outcome: ReportOutcome,
+    val outcomeRefId: UUID?,
+    val resolvedAt: Instant
+)
+
 /**
  * Audited report triage mutations (ADM-03, RPT-02, D-05, D-16). Each method opens ONE transaction, changes the report
  * with a single conditional UPDATE whose row count decides the winner (never read-then-write) and then writes exactly one
@@ -32,13 +41,16 @@ data class ReportStateResult(
  * The acting admin comes only from the authenticated [AdminPrincipal] and the time only from the injected [Clock]. A
  * business rejection (unknown report, report not open) throws before the audit write, so the loser of a race and every
  * refused call leaves no row. Audit `details` never name a reporter, and neither does any message thrown here (D-14).
+ *
+ * Resolve is record-only: it stores an outcome and never invokes the warning, sanction or photo services (D-01).
  */
 @Service
 class ReportTriageService(
     private val reportRepository: ReportRepository,
     private val auditService: AdminAuditService,
     private val clock: Clock,
-    private val claimPolicy: ReportClaimPolicy
+    private val claimPolicy: ReportClaimPolicy,
+    private val refValidator: ReportOutcomeRefValidator
 ) {
 
     /**
@@ -118,6 +130,85 @@ class ReportTriageService(
         return ReportStateResult(reportId, ReportStatus.IN_REVIEW, principal.adminId, now)
     }
 
+    /**
+     * Closes one report with a recorded [outcome] (D-01, D-04). The report must be IN_REVIEW and claimed by [principal]; it
+     * ends RESOLVED with the outcome, the optional reference, the trimmed reason, the caller as resolver and the injected
+     * clock time, and its claim columns stay as claim history. Writes one `REPORT_RESOLVED` audit row (`REPORT_DISMISSED`
+     * for the DISMISSED outcome). An unknown report is 404; one that is OPEN, RESOLVED or claimed by another admin is a 409
+     * `REPORT_NOT_RESOLVABLE`. Nothing is written on a refusal.
+     */
+    @Transactional
+    fun resolve(
+        principal: AdminPrincipal,
+        reportId: UUID,
+        outcome: ReportOutcome,
+        outcomeRefId: UUID?,
+        reason: String,
+        meta: AdminRequestMeta
+    ): ReportResolveResult {
+        val resolvedAt = resolveAll(principal, listOf(reportId), outcome, outcomeRefId, reason, meta, bulk = false)
+        return ReportResolveResult(reportId, outcome, outcomeRefId, resolvedAt)
+    }
+
+    /**
+     * The single locked path shared by single and bulk resolve (D-03, D-04). Every check happens before the first mutation:
+     * the reference rule, then the rows are locked in ascending id order (never in caller order, so overlapping calls cannot
+     * deadlock), then every row must be IN_REVIEW and claimed by the caller, then the reference must match every row. A
+     * failure anywhere therefore changes nothing. Unknown ids and unresolvable ids are the same 409 in bulk; a single
+     * unknown id is a 404. The message lists at most [MAX_LISTED_IDS] of the caller's own ids and nothing else.
+     */
+    private fun resolveAll(
+        principal: AdminPrincipal,
+        ids: List<UUID>,
+        outcome: ReportOutcome,
+        outcomeRefId: UUID?,
+        reason: String,
+        meta: AdminRequestMeta,
+        bulk: Boolean
+    ): Instant {
+        refValidator.requireRefAllowed(outcome, outcomeRefId)
+        val sorted = ids.distinct().sorted()
+        val rows = reportRepository.findAllByIdForUpdate(sorted).associateBy { requireNotNull(it.id) }
+        if (!bulk && rows.isEmpty()) throw ResourceNotFoundException("Report not found")
+        val unresolvable = sorted.filter { id ->
+            val row = rows[id]
+            row == null || row.status != ReportStatus.IN_REVIEW || row.claimedByAdminId != principal.adminId
+        }
+        if (unresolvable.isNotEmpty()) {
+            val message = if (bulk) {
+                "Reports are not resolvable: " + unresolvable.take(MAX_LISTED_IDS).joinToString(", ")
+            } else {
+                "Report is not resolvable"
+            }
+            throw AdminConflictException(CODE_NOT_RESOLVABLE, message)
+        }
+        if (outcomeRefId != null) rows.values.forEach { refValidator.requireMatches(it, outcome, outcomeRefId) }
+
+        val now = clock.instant()
+        val text = reason.trim()
+        val action = if (outcome == ReportOutcome.DISMISSED) AdminAuditAction.REPORT_DISMISSED else AdminAuditAction.REPORT_RESOLVED
+        sorted.forEach { id ->
+            val row = rows.getValue(id)
+            row.status = ReportStatus.RESOLVED
+            row.outcome = outcome
+            row.outcomeRefId = outcomeRefId
+            row.resolutionReason = text
+            row.resolvedByAdminId = principal.adminId
+            row.resolvedAt = now
+            auditService.record(
+                action = action,
+                outcome = AdminAuditOutcome.SUCCESS,
+                actorAdminId = principal.adminId,
+                meta = meta,
+                targetType = TARGET_REPORT,
+                targetId = id.toString(),
+                reason = text,
+                details = "reportedUserId=${row.reported.id}; outcome=${outcome.name}; outcomeRefId=${outcomeRefId ?: "none"}; bulk=$bulk"
+            )
+        }
+        return now
+    }
+
     /** A conditional UPDATE changed nothing: the report is unknown (404) or not in the required state (409 [code]). */
     private fun rejectUnchanged(reportId: UUID, code: String = CODE_NOT_OPEN, message: String = "Report is not open"): Nothing {
         if (reportRepository.findReportedUserId(reportId) == null) throw ResourceNotFoundException("Report not found")
@@ -130,5 +221,7 @@ class ReportTriageService(
         const val CODE_NOT_CLAIMED_BY_YOU = "REPORT_NOT_CLAIMED_BY_YOU"
         const val CODE_NOT_IN_REVIEW = "REPORT_NOT_IN_REVIEW"
         const val CODE_CLAIM_NOT_STALE = "REPORT_CLAIM_NOT_STALE"
+        const val CODE_NOT_RESOLVABLE = "REPORT_NOT_RESOLVABLE"
+        private const val MAX_LISTED_IDS = 20
     }
 }
