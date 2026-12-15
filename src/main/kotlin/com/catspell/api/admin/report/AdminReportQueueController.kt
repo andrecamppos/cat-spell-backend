@@ -2,9 +2,11 @@ package com.catspell.api.admin.report
 
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import java.util.UUID
 
 /**
  * Operator report queue (ADM-03, D-07, D-08). The access boundary is the admin JWT filter chain: a caller without a live
@@ -23,4 +25,12 @@ class AdminReportQueueController(
         @RequestParam(defaultValue = "50") limit: Int,
         @RequestParam(required = false) cursor: String?
     ): ResponseEntity<ReportGroupPage> = ResponseEntity.ok(queryService.listGroups(status, limit, cursor))
+
+    @GetMapping("/groups/{reportedUserId}")
+    fun listUserReports(
+        @PathVariable reportedUserId: UUID,
+        @RequestParam(required = false) status: String?,
+        @RequestParam(defaultValue = "50") limit: Int,
+        @RequestParam(required = false) cursor: String?
+    ): ResponseEntity<ReportDetailPage> = ResponseEntity.ok(queryService.listUserReports(reportedUserId, status, limit, cursor))
 }

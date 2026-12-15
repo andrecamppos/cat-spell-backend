@@ -1,5 +1,9 @@
 package com.catspell.api.admin.report
 
+import com.catspell.api.auth.model.UserRepository
+import com.catspell.api.common.exception.ResourceNotFoundException
+import com.catspell.api.moderation.model.PhotoKind
+import com.catspell.api.moderation.model.Report
 import com.catspell.api.moderation.model.ReportStatus
 import com.catspell.api.moderation.service.InteractionPolicy
 import jakarta.persistence.EntityManager
@@ -21,7 +25,8 @@ import java.util.UUID
 @Service
 class ReportQueueQueryService(
     private val entityManager: EntityManager,
-    private val interactionPolicy: InteractionPolicy
+    private val interactionPolicy: InteractionPolicy,
+    private val userRepository: UserRepository
 ) {
 
     /** One aggregate row with the exact sort key the cursor of the last row must carry. */
@@ -66,6 +71,55 @@ class ReportQueueQueryService(
         val nextCursor = if (hasMore) page.last().let { ReportGroupCursor.encode(it.openCount, it.sortAt, it.reportedUserId) } else null
         return ReportGroupPage(enrich(page), nextCursor)
     }
+
+    /**
+     * One reported user's reports, newest first, optionally of one [status] (D-08). Unlike the group list, here the status
+     * filter applies to the individual reports. A known user with no reports is an empty page; an unknown user is 404 (the
+     * API is admin-only, so existence is not an enumeration risk). Never reads the reporter relation (D-14).
+     */
+    @Transactional(readOnly = true)
+    fun listUserReports(reportedUserId: UUID, status: String?, limit: Int, cursor: String?): ReportDetailPage {
+        val pageSize = limit.coerceIn(MIN_LIMIT, MAX_LIMIT)
+        val statusFilter = status?.let { parseStatus(it) }
+        val after = cursor?.let { ReportDetailCursor.decode(it) }
+        if (!userRepository.existsById(reportedUserId)) throw ResourceNotFoundException("User not found")
+
+        // Constant fragments only; every value below is a bound parameter.
+        val jpql = StringBuilder("SELECT r FROM Report r WHERE r.reported.id = :uid")
+        if (statusFilter != null) jpql.append(DETAIL_STATUS_FRAGMENT)
+        if (after != null) jpql.append(DETAIL_CURSOR_FRAGMENT)
+        jpql.append(DETAIL_ORDER)
+
+        val query = entityManager.createQuery(jpql.toString(), Report::class.java).setParameter("uid", reportedUserId)
+        if (statusFilter != null) query.setParameter("status", statusFilter)
+        if (after != null) {
+            query.setParameter("t", after.first)
+            query.setParameter("id", after.second)
+        }
+        // Size plus one: the extra row only tells us whether another page exists.
+        val rows = query.setMaxResults(pageSize + 1).resultList
+        val hasMore = rows.size > pageSize
+        val page = rows.take(pageSize)
+        val nextCursor = if (hasMore) page.last().let { ReportDetailCursor.encode(it.createdAt, it.id!!) } else null
+        return ReportDetailPage(page.map { it.toDetail() }, nextCursor)
+    }
+
+    private fun Report.toDetail() = ReportDetailResponse(
+        reportId = id!!,
+        category = category.name,
+        details = details,
+        status = status.name,
+        createdAt = createdAt,
+        claimedByAdminId = claimedByAdminId,
+        claimedAt = claimedAt,
+        resolvedByAdminId = resolvedByAdminId,
+        resolvedAt = resolvedAt,
+        outcome = outcome?.name,
+        outcomeRefId = outcomeRefId,
+        resolutionReason = resolutionReason,
+        photoType = photoType?.let { PhotoKind.valueOf(it).pathSegment },
+        photoId = photoId
+    )
 
     /** One query per kind for the whole page, never per row: category counts, display names and the restricted flag. */
     private fun enrich(page: List<GroupRow>): List<ReportGroupResponse> {
@@ -132,5 +186,8 @@ class ReportQueueQueryService(
     private companion object {
         const val MIN_LIMIT = 1
         const val MAX_LIMIT = 200
+        const val DETAIL_STATUS_FRAGMENT = " AND r.status = :status"
+        const val DETAIL_CURSOR_FRAGMENT = " AND (r.createdAt < :t OR (r.createdAt = :t AND r.id < :id))"
+        const val DETAIL_ORDER = " ORDER BY r.createdAt DESC, r.id DESC"
     }
 }
