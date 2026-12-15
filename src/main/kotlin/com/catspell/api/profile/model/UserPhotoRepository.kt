@@ -16,6 +16,10 @@ interface UserPhotoRepository : JpaRepository<UserPhoto, UUID> {
     fun countByUserIdAndStatus(userId: UUID, status: String): Int
     fun findByIdAndUserId(id: UUID, userId: UUID): UserPhoto?
 
+    /** The owner of the photo when it is ACTIVE, otherwise null: a missing, PENDING or REMOVED photo is not reportable (D-11). */
+    @Query("SELECT p.user.id FROM UserPhoto p WHERE p.id = :id AND p.status = 'ACTIVE'")
+    fun findActiveOwnerId(@Param("id") id: UUID): UUID?
+
     /**
      * Owner-side load under the same row lock as [findByIdForUpdate], so an owner delete serializes against an in-flight
      * moderator removal and never destroys the evidence of a photo removed in between (D-13).

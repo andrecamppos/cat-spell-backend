@@ -1,5 +1,7 @@
 package com.catspell.api.moderation.controller
 
+import com.catspell.api.moderation.model.PhotoKind
+import com.catspell.api.moderation.model.PhotoReportRequest
 import com.catspell.api.moderation.model.ReportRequest
 import com.catspell.api.moderation.model.ReportResponse
 import com.catspell.api.moderation.service.ReportService
@@ -24,6 +26,20 @@ class ReportController(
         val reportId = reportService.report(
             reporterId = extractUserId(),
             reportedId = request.reportedUserId,
+            category = request.category,
+            details = request.details,
+            alsoBlock = request.alsoBlock
+        )
+        return ResponseEntity.status(HttpStatus.CREATED).body(ReportResponse(reportId))
+    }
+
+    @PostMapping("/photos")
+    fun reportPhoto(@Valid @RequestBody request: PhotoReportRequest): ResponseEntity<ReportResponse> {
+        val kind = PhotoKind.fromPathSegment(request.photoType) ?: throw IllegalArgumentException("Unknown photo type")
+        val reportId = reportService.reportPhoto(
+            reporterId = extractUserId(),
+            kind = kind,
+            photoId = request.photoId,
             category = request.category,
             details = request.details,
             alsoBlock = request.alsoBlock
