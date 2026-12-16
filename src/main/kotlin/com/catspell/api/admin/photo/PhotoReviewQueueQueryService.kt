@@ -9,6 +9,14 @@ import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.UUID
 
+/** Queue size per photo type and per "has an open photo report" flag (D-11); the four values sum to the queue size. */
+data class PhotoReviewDepth(
+    val userReported: Long,
+    val userUnreported: Long,
+    val catReported: Long,
+    val catUnreported: Long
+)
+
 /**
  * Read-only photo review queue (ADM-02; D-03 to D-07), ordered by open-report count descending, then oldest first, then type
  * and id, with keyset paging so following `nextCursor` visits every row exactly once even through ties.
@@ -53,6 +61,28 @@ class PhotoReviewQueueQueryService(
             null
         }
         return PhotoReviewQueuePage(page.map { it.item }, nextCursor)
+    }
+
+    /**
+     * Queue size split by photo type and by whether the photo has an open photo report (D-11), from one grouped statement
+     * built from the same fragments as the queue. Combinations with no rows read 0, so the result always has all four values.
+     * Called only by the scheduled depth job, never per gauge read (D-12).
+     */
+    @Transactional(readOnly = true)
+    fun depthCounts(): PhotoReviewDepth {
+        var userReported = 0L
+        var userUnreported = 0L
+        var catReported = 0L
+        var catUnreported = 0L
+        for (row in entityManager.createNativeQuery(PhotoReviewQueueSql.DEPTH_COUNTS).resultList) {
+            val cols = row as Array<*>
+            val count = (cols[2] as Number).toLong()
+            when (PhotoKind.valueOf(cols[0] as String)) {
+                PhotoKind.USER -> if (cols[1] as Boolean) userReported = count else userUnreported = count
+                PhotoKind.CAT -> if (cols[1] as Boolean) catReported = count else catUnreported = count
+            }
+        }
+        return PhotoReviewDepth(userReported, userUnreported, catReported, catUnreported)
     }
 
     private fun parseScope(raw: String?): PhotoReviewQueueSql.Scope {

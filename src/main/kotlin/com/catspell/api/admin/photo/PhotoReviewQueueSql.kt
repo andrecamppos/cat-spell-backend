@@ -63,6 +63,20 @@ internal object PhotoReviewQueueSql {
     private const val USER_CTE = "WITH q AS ($USER_BRANCH), $OPEN_COUNTS "
     private const val CAT_CTE = "WITH q AS ($CAT_BRANCH), $OPEN_COUNTS "
 
+    /**
+     * Queue depth for the `photo.review.queue.depth` gauge (ADM-02; D-11, D-12): one grouped statement over the same user and
+     * cat branches and the same open-report CTE as the queue, so the counts sum to the queue size and cannot drift from it.
+     * "Reported" means at least one OPEN or IN_REVIEW photo report ([OPEN_COUNTS]), counted once per photo. No parameters, no
+     * cursor. Result columns, in fixed order: `photo_type` (text, USER or CAT), `reported` (boolean), `photo_count` (bigint).
+     * Combinations with no rows are absent here; the caller zero-fills them.
+     */
+    const val DEPTH_COUNTS =
+        "WITH q AS ($USER_BRANCH UNION ALL $CAT_BRANCH), $OPEN_COUNTS " +
+            "SELECT g.photo_type AS photo_type, g.reported AS reported, COUNT(*) AS photo_count " +
+            "FROM (SELECT q.photo_type AS photo_type, (oc.open_count IS NOT NULL) AS reported FROM q " +
+            "LEFT JOIN oc ON oc.photo_type = q.photo_type AND oc.photo_id = q.photo_id) g " +
+            "GROUP BY g.photo_type, g.reported"
+
     /** Which photo tables a request covers (D-04 `photoType`): a closed set, so the filter picks a constant statement. */
     enum class Scope { ALL, USER_ONLY, CAT_ONLY }
 

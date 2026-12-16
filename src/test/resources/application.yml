@@ -60,6 +60,8 @@ app:
     appeal-email: appeals@catspell.example
   photos:
     quarantine-sweep-interval-ms: 86400000
+    review-queue-refresh-interval-ms: 86400000
+    review-queue-refresh-initial-delay-ms: 86400000
   invite:
     enabled: ${INVITE_ENABLED:false}
   waitlist:
