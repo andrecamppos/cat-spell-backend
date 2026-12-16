@@ -5,16 +5,16 @@ milestone_name: Admin Moderation
 current_phase: 23
 current_phase_name: Photo Review Queue
 status: executing
-stopped_at: Completed 23-02-PLAN.md
-last_updated: "2026-12-16T12:01:30.109Z"
+stopped_at: Completed 23-03-PLAN.md
+last_updated: "2026-12-16T13:07:46.488Z"
 last_activity: 2026-12-16
 last_activity_desc: Phase 23 execution started
-state_head: "0b5c89d0af752a5c09e8dfb05aae9a2cdb98093f"
+state_head: c3c21bf320fa15a1c8ed4ae0ffc6eb8278127805
 progress:
   total_phases: 5
   completed_phases: 4
   total_plans: 46
-  completed_plans: 43
+  completed_plans: 44
   percent: 80
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 ## Current Position
 
 Phase: 23 (Photo Review Queue) — EXECUTING
-Plan: 3 of 5
+Plan: 4 of 5
 Status: Ready to execute
 Last activity: 2026-12-16 — Phase 23 execution started
 
@@ -94,6 +94,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 22 P06 | 69 min | 3 tasks | 9 files |
 | Phase 23 P01 | 12 min | 2 tasks | 8 files |
 | Phase 23 P02 | 13 min | 3 tasks | 9 files |
+| Phase 23 P03 | 38 min | 3 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -173,6 +174,8 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 23]: [23-01] Metrics actuator endpoint exposed (include health,metrics) and claimed by the admin JWT chain; no /actuator/** deny-all on the user chain
 - [Phase 23]: [23-01] A2 resolved: MeterRegistry present in @SpringBootTest, no @AutoConfigureMetrics or new test dependency needed
 - [Phase 23]: 23-02: column DEFAULT 'APPROVED' is the V31 backfill (no UPDATE); entities repeat it via @ColumnDefault for the create-drop test schema
+- [Phase 23]: [Phase 23-03] Queue rows return rendition storage keys (s3Key, thumbnailS3Key, mediumS3Key), not URLs; no URL builder or config key (D-07 amended 2026-12-16) — Locked user decision; matches existing photo DTOs
+- [Phase 23]: [Phase 23-03] photoType selects one of six constant SQL statements (3 scopes x cursor) and is never a bind parameter — Avoids untyped NULL parameters and keeps request text out of SQL
 
 ### Pending Todos
 
@@ -204,8 +207,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-16T12:01:29.418Z
-Stopped at: Completed 23-02-PLAN.md
+Last session: 2026-12-16T13:07:45.790Z
+Stopped at: Completed 23-03-PLAN.md
 Resume file: None
 
 ---

@@ -229,13 +229,13 @@ Plans:
   3. An admin can approve a photo and it leaves the queue; photos that existed before deploy start as approved, so the queue begins empty rather than flooded.
   4. An admin can remove a photo directly from the queue (using the Phase 21 removal) and it leaves the queue.
 
-**Plans**: 2/5 plans executed
+**Plans**: 3/5 plans executed
 **Wave 1**
 - [x] 23-01-PLAN.md — metrics exposure and admin-chain access for /actuator/metrics, Wave 0 MeterRegistry spike (wave 1)
 - [x] 23-02-PLAN.md — V31 review columns (legacy rows APPROVED), confirm-upload entry for user and cat photos, upgrade test (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 23-03-PLAN.md — GET /api/admin/photos/review-queue: unified keyset queue, reported first, type filter, docs guards (wave 2)
+- [x] 23-03-PLAN.md — GET /api/admin/photos/review-queue: unified keyset queue, reported first, type filter, docs guards (wave 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 23-04-PLAN.md — POST /api/admin/photos/{type}/{photoId}/approve, PHOTO_APPROVED audit, optional-reason guard exemption (wave 3)
@@ -272,7 +272,7 @@ Phases execute in numeric order: 19 → 20 → 21 → 22 → 23
 | 20. Sanction Enforcement | v2.3 | 13/13 | Complete    | 2026-12-12 |
 | 21. Admin Actions & User Notices | v2.3 | 6/6 | Complete    | 2026-12-13 |
 | 22. Reports Triage | v2.3 | 6/6 | Complete    | 2026-12-15 |
-| 23. Photo Review Queue | v2.3 | 2/5 | In Progress | - |
+| 23. Photo Review Queue | v2.3 | 3/5 | In Progress | - |
 
 ---
 *Roadmap created: 2025-06-09*
