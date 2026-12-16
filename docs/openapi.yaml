@@ -2277,6 +2277,55 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
 
+  /api/admin/photos/{type}/{photoId}/approve:
+    post:
+      operationId: approvePhoto
+      tags: [Admin]
+      summary: Approve a photo in the review queue
+      description: |
+        Marks an ACTIVE user photo (`type` `user`) or cat photo (`type` `cat`) as
+        reviewed: its review state moves from `PENDING_REVIEW` to `APPROVED`, with the
+        acting admin and the time kept on the row, and it leaves the review queue. The
+        photo stays `ACTIVE` and visible. The reason is optional free text (at most
+        1000 characters, blank is treated as absent) and the body may be omitted
+        entirely. Audited as `PHOTO_APPROVED` in the same transaction (target type
+        `USER_PHOTO` or `CAT_PHOTO`). Approving an already approved photo is an
+        idempotent `200` with `applied` false and no audit row. A `REMOVED` photo is
+        `409` `PHOTO_REMOVED` and a photo that is not `ACTIVE` (an upload still
+        `PENDING`) is `409` `PHOTO_NOT_ACTIVE`. Two concurrent approvals produce one
+        approval. Approving does not notify the owner and never changes the status of
+        the photo's reports (an admin resolves them separately). The `type` segment is
+        lowercase and case-sensitive; any other value is `400`. An id that belongs to
+        the other photo type is `404`.
+      security:
+        - adminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/photoType'
+        - $ref: '#/components/parameters/photoId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovePhotoRequest'
+      responses:
+        '200':
+          description: Photo approved, or already approved (`applied` false)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovePhotoResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '404':
+          $ref: '#/components/responses/AdminNotFound'
+        '409':
+          $ref: '#/components/responses/AdminConflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
   /api/admin/photos/review-queue:
     get:
       operationId: listPhotoReviewQueue
@@ -2731,6 +2780,7 @@ paths:
               - REPORT_RESOLVED
               - REPORT_DISMISSED
               - REPORTER_REVEALED
+              - PHOTO_APPROVED
         - name: targetType
           in: query
           description: Exact match on the affected object type
@@ -4305,6 +4355,28 @@ components:
         applied:
           type: boolean
           description: False when the photo was already removed and nothing was written
+
+    ApprovePhotoRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 1000
+          description: Optional free-text reason kept in the audit row only; blank is treated as absent
+
+    ApprovePhotoResponse:
+      type: object
+      required: [photoId, status, applied]
+      properties:
+        photoId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [APPROVED]
+        applied:
+          type: boolean
+          description: False when the photo was already approved and nothing was written
 
     PhotoReviewQueuePage:
       type: object
