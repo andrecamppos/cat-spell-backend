@@ -43,9 +43,12 @@ class JwtAuthenticationFilter(
                 path == "/api/waitlist/confirm" ||
                 // Operator paths are authenticated by the admin chain with its own key and filter. This
                 // servlet-registered copy runs on every path, so it must keep skipping them: an operator token is not
-                // a user token and a stale Bearer header must not answer 401 here.
+                // a user token and a stale Bearer header must not answer 401 here. The metrics actuator endpoint is
+                // claimed by the same admin chain (D-13), so an operator token is not a user token there either.
                 path == "/api/admin" ||
                 path.startsWith("/api/admin/") ||
+                path == "/actuator/metrics" ||
+                path.startsWith("/actuator/metrics/") ||
                 path.startsWith("/v3/api-docs")
     }
 
