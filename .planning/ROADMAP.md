@@ -77,7 +77,7 @@ _Full phase details: `.planning/milestones/v2.2-ROADMAP.md`_
 - [x] **Phase 20: Sanction Enforcement** - Suspended and banned users are locked out of login, live sessions, discovery, matches, chat and push (completed 2026-12-12)
 - [x] **Phase 21: Admin Actions & User Notices** - Admins suspend, ban, lift, warn and remove photos with a reason, and affected users are told why (completed 2026-12-13)
 - [x] **Phase 22: Reports Triage** - Reports become a claimable, filterable queue grouped by reported user, including reports on a specific photo (completed 2026-12-15)
-- [ ] **Phase 23: Photo Review Queue** - Photos stay visible on upload and are reviewed afterward by admins, reported photos first
+- [x] **Phase 23: Photo Review Queue** - Photos stay visible on upload and are reviewed afterward by admins, reported photos first (completed 2026-12-16)
 
 ## Phase Details
 
@@ -229,7 +229,7 @@ Plans:
   3. An admin can approve a photo and it leaves the queue; photos that existed before deploy start as approved, so the queue begins empty rather than flooded.
   4. An admin can remove a photo directly from the queue (using the Phase 21 removal) and it leaves the queue.
 
-**Plans**: 5/5 plans executed
+**Plans**: 5/5 plans complete
 **Wave 1**
 - [x] 23-01-PLAN.md — metrics exposure and admin-chain access for /actuator/metrics, Wave 0 MeterRegistry spike (wave 1)
 - [x] 23-02-PLAN.md — V31 review columns (legacy rows APPROVED), confirm-upload entry for user and cat photos, upgrade test (wave 1)
@@ -272,7 +272,7 @@ Phases execute in numeric order: 19 → 20 → 21 → 22 → 23
 | 20. Sanction Enforcement | v2.3 | 13/13 | Complete    | 2026-12-12 |
 | 21. Admin Actions & User Notices | v2.3 | 6/6 | Complete    | 2026-12-13 |
 | 22. Reports Triage | v2.3 | 6/6 | Complete    | 2026-12-15 |
-| 23. Photo Review Queue | v2.3 | 5/5 | In Progress | - |
+| 23. Photo Review Queue | v2.3 | 5/5 | Complete    | 2026-12-16 |
 
 ---
 *Roadmap created: 2025-06-09*
