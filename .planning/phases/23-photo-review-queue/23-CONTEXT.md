@@ -22,7 +22,7 @@ Photos go live the moment they are uploaded (confirmed ACTIVE) and are reviewed 
 - **D-04:** `GET /api/admin/photos/review-queue` under the admin JWT chain, listing user and cat photos together, optional `photoType=user|cat` filter, bounded page size, **keyset cursor** (Phase 19 D-11 style).
 - **D-05:** Ordering: **open-report count desc**, then **oldest upload first** (FIFO). Reported photos therefore sort ahead of unreported ones; unreported are pure FIFO.
 - **D-06:** "Open report" = a Phase 22 photo report (`reports.photo_type` + `photo_id`) with status `OPEN` or `IN_REVIEW` (anything not `RESOLVED`).
-- **D-07:** Each row returns: photo type, photo id, owner summary (user id; for cat photos the cat + owner), rendition URLs, uploadedAt, `openReportCount`. No reporter fields (Phase 22 D-14).
+- **D-07:** Each row returns: photo type, photo id, owner summary (user id; for cat photos the cat + owner), rendition storage keys (`s3Key`, `thumbnailS3Key`, `mediumS3Key`, as existing DTOs return them; amended from "rendition URLs" at plan-phase on 2026-12-16 by user decision, no URL builder or new config key), uploadedAt, `openReportCount`. No reporter fields (Phase 22 D-14).
 
 ### Approve / remove semantics
 - **D-08:** `POST /api/admin/photos/{type}/{photoId}/approve` (`type` = `user` | `cat`, same convention as Phase 21 remove). **Reason optional**, idempotent: approving an already-approved photo is a no-op (no audit row); a `REMOVED` photo returns 409. Otherwise sets `APPROVED` + reviewer fields and writes an `AdminAuditService` row in the same transaction (new `AdminAuditAction`).

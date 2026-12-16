@@ -447,15 +447,17 @@ mockMvc.perform(get("/actuator/metrics/photo.review.queue.depth?tag=type:user")
 | A6 | Recommended names (`PHOTO_APPROVED`, `PHOTO_REMOVED` conflict code, `uploadedAt`, config key `app.photos.review-queue-refresh-interval-ms`, env `PHOTO_REVIEW_QUEUE_REFRESH_INTERVAL_MS`) | throughout | Discretion items per CONTEXT.md; cosmetic |
 | A7 | Rendition fields should be storage keys, not URLs: the codebase has no URL builder and returns keys (`OwnerPhotoResponse(s3Key, thumbnailS3Key)`), and the bucket has a public-read policy (`setPublicReadPolicy` in `StorageService`) | Pattern 1 / Open Questions | Admin panel may expect absolute URLs; D-07 says "rendition URLs" |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **Should the metric be readable over HTTP at all, and by admin JWT?**
+> All four resolved at plan-phase 2026-12-16: Q1 admin-chain HTTP exposure adopted; Q2 user confirmed storage keys (CONTEXT D-07 amended); Q3 accepted; Q4 two config keys adopted.
+
+1. **(RESOLVED: admin-chain exposure) Should the metric be readable over HTTP at all, and by admin JWT?**
    - What we know: only `health` is exposed; any other exposed path would be user-readable; the admin chain is the safe boundary; a Prometheus scraper cannot do TOTP login (irrelevant now, no Prometheus dependency).
    - What's unclear: whether operators will read `/actuator/metrics/...` with an admin token, or only via a future scraper.
    - Recommendation: implement Pattern 5 (admin-chain exposure). If the owner prefers the smallest change, ship the `MeterRegistry` meter only and document that HTTP exposure is a follow-up; this still meets "exposed as a metric" at the Micrometer level but is weaker operationally.
-2. **Rendition URLs vs keys (D-07).** Recommend returning `s3Key`, `thumbnailS3Key`, `mediumS3Key` exactly like existing DTOs; the panel resolves them against the public bucket. Confirm if absolute URLs are wanted (would need a new public base URL config key).
-3. **`uploadedAt` semantics.** `created_at` is presign time; accepted (Pitfall 9).
-4. **Initial-delay key.** One interval key, or two (interval + short initial delay) so the gauge is correct soon after boot. Recommend two.
+2. **(RESOLVED: user confirmed storage keys) Rendition URLs vs keys (D-07).** Recommend returning `s3Key`, `thumbnailS3Key`, `mediumS3Key` exactly like existing DTOs; the panel resolves them against the public bucket. Confirm if absolute URLs are wanted (would need a new public base URL config key).
+3. **(RESOLVED: accepted) `uploadedAt` semantics.** `created_at` is presign time; accepted (Pitfall 9).
+4. **(RESOLVED: two keys) Initial-delay key.** One interval key, or two (interval + short initial delay) so the gauge is correct soon after boot. Recommend two.
 
 ## Environment Availability
 
