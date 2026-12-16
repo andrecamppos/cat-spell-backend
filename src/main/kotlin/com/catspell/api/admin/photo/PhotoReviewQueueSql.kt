@@ -2,9 +2,10 @@ package com.catspell.api.admin.photo
 
 /**
  * Constant native SQL for the photo review queue (ADM-02; D-03, D-04, D-05, D-06). Every statement is assembled only from the
- * constant fragments below, so no request value is ever concatenated into SQL: the cursor reaches the database only as bound,
- * cast parameters. Constant variants exist instead of `:x IS NULL OR ...`, so no untyped NULL parameter ever reaches
- * PostgreSQL (RESEARCH Pitfall 8).
+ * constant fragments below, so no request value is ever concatenated into SQL: the type filter only selects a constant
+ * statement and the cursor reaches the database only as bound, cast parameters. Six constant variants exist (three type
+ * scopes, with or without cursor) instead of `:x IS NULL OR ...`, so no untyped NULL parameter ever reaches PostgreSQL
+ * (RESEARCH Pitfall 8).
  *
  * Result columns of [list], in this fixed order (the mapper is positional): `photo_type` (text, USER or CAT), `photo_id`,
  * `owner_id`, `owner_display_name`, `cat_id`, `cat_name`, `s3_key`, `thumbnail_s3_key`, `medium_s3_key`, `created_at`,
@@ -22,7 +23,9 @@ internal object PhotoReviewQueueSql {
 
     /** Queued cat photos: same two predicates, owner resolved through the cat profile. */
     private const val CAT_BRANCH =
-        "SELECT 'CAT', c.id, cp.user_id, cp.id, cp.name, c.s3_key, c.thumbnail_s3_key, c.medium_s3_key, c.created_at " +
+        "SELECT 'CAT' AS photo_type, c.id AS photo_id, cp.user_id AS owner_id, cp.id AS cat_id, cp.name AS cat_name, " +
+            "c.s3_key AS s3_key, c.thumbnail_s3_key AS thumbnail_s3_key, c.medium_s3_key AS medium_s3_key, " +
+            "c.created_at AS created_at " +
             "FROM cat_photos c JOIN cat_profiles cp ON cp.id = c.cat_profile_id " +
             "WHERE c.status = 'ACTIVE' AND c.review_status = 'PENDING_REVIEW'"
 
@@ -57,10 +60,27 @@ internal object PhotoReviewQueueSql {
     private const val ORDER_BY = " ORDER BY g.open_count DESC, g.created_at ASC, g.photo_type ASC, g.photo_id ASC"
 
     private const val ALL_CTE = "WITH q AS ($USER_BRANCH UNION ALL $CAT_BRANCH), $OPEN_COUNTS "
+    private const val USER_CTE = "WITH q AS ($USER_BRANCH), $OPEN_COUNTS "
+    private const val CAT_CTE = "WITH q AS ($CAT_BRANCH), $OPEN_COUNTS "
 
-    private val PLAIN = ALL_CTE + OUTER_SELECT + ORDER_BY
-    private val WITH_CURSOR = ALL_CTE + OUTER_SELECT + CURSOR_WHERE + ORDER_BY
+    /** Which photo tables a request covers (D-04 `photoType`): a closed set, so the filter picks a constant statement. */
+    enum class Scope { ALL, USER_ONLY, CAT_ONLY }
 
-    /** One of two constant statements. Bound parameters when [withCursor]: `:cNegOpen`, `:cAt`, `:cType`, `:cId`. */
-    fun list(withCursor: Boolean): String = if (withCursor) WITH_CURSOR else PLAIN
+    private val ALL_PLAIN = ALL_CTE + OUTER_SELECT + ORDER_BY
+    private val ALL_CURSOR = ALL_CTE + OUTER_SELECT + CURSOR_WHERE + ORDER_BY
+    private val USER_PLAIN = USER_CTE + OUTER_SELECT + ORDER_BY
+    private val USER_CURSOR = USER_CTE + OUTER_SELECT + CURSOR_WHERE + ORDER_BY
+    private val CAT_PLAIN = CAT_CTE + OUTER_SELECT + ORDER_BY
+    private val CAT_CURSOR = CAT_CTE + OUTER_SELECT + CURSOR_WHERE + ORDER_BY
+
+    /**
+     * One of six constant statements (three scopes, with or without cursor). The type filter is never a bind parameter: it
+     * decides which UNION branches exist: [Scope.ALL] keeps both, [Scope.USER_ONLY] only the user branch and
+     * [Scope.CAT_ONLY] only the cat branch. Bound parameters when [withCursor]: `:cNegOpen`, `:cAt`, `:cType`, `:cId`.
+     */
+    fun list(scope: Scope, withCursor: Boolean): String = when (scope) {
+        Scope.ALL -> if (withCursor) ALL_CURSOR else ALL_PLAIN
+        Scope.USER_ONLY -> if (withCursor) USER_CURSOR else USER_PLAIN
+        Scope.CAT_ONLY -> if (withCursor) CAT_CURSOR else CAT_PLAIN
+    }
 }

@@ -20,7 +20,8 @@ class AdminPhotoReviewController(
 
     @GetMapping("/review-queue")
     fun listReviewQueue(
+        @RequestParam(required = false) photoType: String?,
         @RequestParam(defaultValue = "50") limit: Int,
         @RequestParam(required = false) cursor: String?
-    ): ResponseEntity<PhotoReviewQueuePage> = ResponseEntity.ok(queryService.list(limit, cursor))
+    ): ResponseEntity<PhotoReviewQueuePage> = ResponseEntity.ok(queryService.list(photoType, limit, cursor))
 }

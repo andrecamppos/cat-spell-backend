@@ -22,13 +22,18 @@ class PhotoReviewQueueQueryService(
     private val entityManager: EntityManager
 ) {
 
-    /** An invalid cursor is rejected before the database is touched, with a fixed message that never echoes the input. */
+    /**
+     * [photoType] is exactly `user` or `cat` (case-sensitive), or null for both. An unknown type and a bad cursor are rejected
+     * before the database is touched, each with a fixed message that never echoes the input. A cursor taken from one scope
+     * and used with another is simply a position.
+     */
     @Transactional(readOnly = true)
-    fun list(limit: Int, cursor: String?): PhotoReviewQueuePage {
+    fun list(photoType: String?, limit: Int, cursor: String?): PhotoReviewQueuePage {
         val pageSize = limit.coerceIn(MIN_LIMIT, MAX_LIMIT)
+        val scope = parseScope(photoType)
         val after = cursor?.let { PhotoReviewCursor.decode(it) }
 
-        val query = entityManager.createNativeQuery(PhotoReviewQueueSql.list(withCursor = after != null))
+        val query = entityManager.createNativeQuery(PhotoReviewQueueSql.list(scope, withCursor = after != null))
         // Bound only when the matching constant variant is used: never an untyped NULL parameter (RESEARCH Pitfall 8).
         if (after != null) {
             query.setParameter("cNegOpen", -after.openCount)
@@ -48,6 +53,14 @@ class PhotoReviewQueueQueryService(
             null
         }
         return PhotoReviewQueuePage(page.map { it.item }, nextCursor)
+    }
+
+    private fun parseScope(raw: String?): PhotoReviewQueueSql.Scope {
+        if (raw == null) return PhotoReviewQueueSql.Scope.ALL
+        return when (PhotoKind.fromPathSegment(raw) ?: throw IllegalArgumentException("Unknown 'photoType' value")) {
+            PhotoKind.USER -> PhotoReviewQueueSql.Scope.USER_ONLY
+            PhotoKind.CAT -> PhotoReviewQueueSql.Scope.CAT_ONLY
+        }
     }
 
     private class Row(val kind: PhotoKind, val item: PhotoReviewQueueItem)
