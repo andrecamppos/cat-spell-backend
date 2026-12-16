@@ -35,7 +35,7 @@
 ### Photo Moderation (PHOTO)
 
 - [ ] **ADM-02**: Admin can list the photo review queue across user and cat photos. Photos stay visible immediately, reported photos come first, and queue depth is exposed as a metric.
-- [ ] **PHOTO-02**: Admin can approve a photo. Legacy photos are seeded as approved so deploy does not flood the queue.
+- [x] **PHOTO-02**: Admin can approve a photo. Legacy photos are seeded as approved so deploy does not flood the queue.
 - [x] **ADM-04**: Admin can remove a photo. It is hidden everywhere, including all renditions. The three S3 objects are copied to a private quarantine and the public keys deleted after commit, with retries.
 - [x] **PHOTO-04**: A removed photo does not count toward the upload cap.
 
@@ -91,7 +91,7 @@
 | RPT-03 | Phase 22 | Complete |
 | ADM-07 | Phase 22 | Complete |
 | ADM-02 | Phase 23 | Pending |
-| PHOTO-02 | Phase 23 | Pending |
+| PHOTO-02 | Phase 23 | Complete |
 
 **Coverage:** 24/24 v2.3 requirements mapped, 0 unmapped, 0 duplicated.
 

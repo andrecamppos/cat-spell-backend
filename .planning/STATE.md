@@ -5,16 +5,16 @@ milestone_name: Admin Moderation
 current_phase: 23
 current_phase_name: Photo Review Queue
 status: executing
-stopped_at: Completed 23-03-PLAN.md
-last_updated: "2026-12-16T13:07:46.488Z"
+stopped_at: Completed 23-04-PLAN.md
+last_updated: "2026-12-16T13:39:59.461Z"
 last_activity: 2026-12-16
 last_activity_desc: Phase 23 execution started
-state_head: c3c21bf320fa15a1c8ed4ae0ffc6eb8278127805
+state_head: 4c2477c36d2694860d4bf6d1dd756d1599544053
 progress:
   total_phases: 5
   completed_phases: 4
   total_plans: 46
-  completed_plans: 44
+  completed_plans: 45
   percent: 80
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 ## Current Position
 
 Phase: 23 (Photo Review Queue) — EXECUTING
-Plan: 4 of 5
+Plan: 5 of 5
 Status: Ready to execute
 Last activity: 2026-12-16 — Phase 23 execution started
 
@@ -95,6 +95,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 23 P01 | 12 min | 2 tasks | 8 files |
 | Phase 23 P02 | 13 min | 3 tasks | 9 files |
 | Phase 23 P03 | 38 min | 3 tasks | 8 files |
+| Phase 23 P04 | 30 min | 3 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -176,6 +177,8 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 23]: 23-02: column DEFAULT 'APPROVED' is the V31 backfill (no UPDATE); entities repeat it via @ColumnDefault for the create-drop test schema
 - [Phase 23]: [Phase 23-03] Queue rows return rendition storage keys (s3Key, thumbnailS3Key, mediumS3Key), not URLs; no URL builder or config key (D-07 amended 2026-12-16) — Locked user decision; matches existing photo DTOs
 - [Phase 23]: [Phase 23-03] photoType selects one of six constant SQL statements (3 scopes x cursor) and is never a bind parameter — Avoids untyped NULL parameters and keeps request text out of SQL
+- [Phase 23]: [23-04] Approve reason is optional (D-08 over the ADM-12 mandatory-reason rule) via an explicit, stale-checked optionalReasonRoutes exemption; an applied approval always writes one PHOTO_APPROVED audit row — Locked product decision; the audit-coverage guard stays strict for every other route
+- [Phase 23]: [23-04] Approving a REMOVED photo is 409 PHOTO_REMOVED (not a no-op); an already APPROVED photo is a 200 no-op keeping the first reviewer; PhotoReviewService has no report, notice or storage dependency — Approve must never resurrect a removed photo or touch reports (D-10)
 
 ### Pending Todos
 
@@ -207,8 +210,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-16T13:07:45.790Z
-Stopped at: Completed 23-03-PLAN.md
+Last session: 2026-12-16T13:39:58.866Z
+Stopped at: Completed 23-04-PLAN.md
 Resume file: None
 
 ---
