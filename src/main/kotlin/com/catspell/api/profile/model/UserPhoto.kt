@@ -3,6 +3,7 @@ package com.catspell.api.profile.model
 import com.catspell.api.auth.model.User
 import com.catspell.api.moderation.model.SanctionReasonCode
 import jakarta.persistence.*
+import org.hibernate.annotations.ColumnDefault
 import java.time.Instant
 import java.util.UUID
 
@@ -17,6 +18,16 @@ object PhotoStatus {
 object QuarantineState {
     const val PENDING = "PENDING"
     const val DONE = "DONE"
+}
+
+/**
+ * Values of the `review_status` column of `user_photos` and `cat_photos` (D-01). A confirmed upload is PENDING_REVIEW until a
+ * moderator approves it; every other row, including all rows that predate the review queue, is APPROVED. Review state never
+ * changes what an end user can see (D-14).
+ */
+object PhotoReviewStatus {
+    const val PENDING_REVIEW = "PENDING_REVIEW"
+    const val APPROVED = "APPROVED"
 }
 
 @Entity
@@ -68,7 +79,18 @@ class UserPhoto(
     var removalReason: String? = null,
 
     @Column(name = "quarantine_state", length = 10)
-    var quarantineState: String? = null
+    var quarantineState: String? = null,
+
+    // The create-drop test schema has no database defaults, so the default is declared here too (V31 backfills via DEFAULT).
+    @ColumnDefault("'APPROVED'")
+    @Column(name = "review_status", nullable = false, length = 16)
+    var reviewStatus: String = PhotoReviewStatus.APPROVED,
+
+    @Column(name = "reviewed_at")
+    var reviewedAt: Instant? = null,
+
+    @Column(name = "reviewed_by_admin_id")
+    var reviewedByAdminId: UUID? = null
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
