@@ -59,6 +59,8 @@ app:
     appeal-email: ${MODERATION_APPEAL_EMAIL:}   # support address named in every moderation notice; NO default, startup fails when blank or not an email address
   photos:
     quarantine-sweep-interval-ms: ${PHOTO_QUARANTINE_SWEEP_INTERVAL_MS:300000}   # delay between sweeps that finish interrupted photo quarantines
+    review-queue-refresh-interval-ms: ${PHOTO_REVIEW_QUEUE_REFRESH_INTERVAL_MS:30000}   # delay between refreshes of the cached photo.review.queue.depth gauge
+    review-queue-refresh-initial-delay-ms: ${PHOTO_REVIEW_QUEUE_REFRESH_INITIAL_DELAY_MS:5000}   # delay before the first depth refresh after startup (the gauge reads 0 until then)
     medium-backfill:
       enabled: ${PHOTO_MEDIUM_BACKFILL_ENABLED:false}   # set true for ONE deploy to generate missing 800px renditions, then back to false; idempotent, re-runs only process rows still missing a key
   age:
