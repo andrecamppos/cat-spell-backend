@@ -518,10 +518,10 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,metrics
 ```
 
-Only the `health` endpoint is exposed. Component details (S3 connectivity, WebSocket status) are visible to authenticated users only.
+`health` stays public: anonymous callers get the aggregate status, and component details (S3 connectivity, WebSocket status) are visible to authenticated users only. `metrics` is exposed only through the operator chain: `GET /actuator/metrics` (meter names) and `GET /actuator/metrics/{name}` need `Authorization: Bearer <admin access token>` and answer 401 for anonymous callers, app-user tokens and revoked admin sessions. No other actuator endpoint is exposed. Meters live in the in-process Micrometer registry; no exporter or registry dependency is added.
 
 ### Server
 
