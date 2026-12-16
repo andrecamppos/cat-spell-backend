@@ -229,7 +229,19 @@ Plans:
   3. An admin can approve a photo and it leaves the queue; photos that existed before deploy start as approved, so the queue begins empty rather than flooded.
   4. An admin can remove a photo directly from the queue (using the Phase 21 removal) and it leaves the queue.
 
-**Plans**: TBD
+**Plans**: 0/5 plans complete
+**Wave 1**
+- [ ] 23-01-PLAN.md — metrics exposure and admin-chain access for /actuator/metrics, Wave 0 MeterRegistry spike (wave 1)
+- [ ] 23-02-PLAN.md — V31 review columns (legacy rows APPROVED), confirm-upload entry for user and cat photos, upgrade test (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 23-03-PLAN.md — GET /api/admin/photos/review-queue: unified keyset queue, reported first, type filter, docs guards (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 23-04-PLAN.md — POST /api/admin/photos/{type}/{photoId}/approve, PHOTO_APPROVED audit, optional-reason guard exemption (wave 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 23-05-PLAN.md — cached photo.review.queue.depth gauge, refresh job, config keys, docs, phase gate (wave 4)
 
 ## Progress
 

@@ -1,0 +1,1 @@
+No external API integration: Phase 23 adds first-party admin endpoints, a Flyway migration, and an in-process Micrometer gauge read through Spring Boot's own `/actuator/metrics` endpoint; no third-party API, SDK or service is called.
