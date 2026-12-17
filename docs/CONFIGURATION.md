@@ -41,6 +41,8 @@ cp .env.example .env
 | `SANCTION_GATE_MAX_SIZE` | No | `100000` | Maximum number of accounts held in the restriction cache (`app.sanction.gate-max-size`). See [Account Sanctions](#account-sanctions) |
 | `PHOTO_MEDIUM_BACKFILL_ENABLED` | No | `false` | When `true`, generates the 800px card rendition for existing photos that lack one, once at startup (`app.photos.medium-backfill.enabled`). See [Photo medium rendition backfill](#photo-medium-rendition-backfill) |
 | `PHOTO_QUARANTINE_SWEEP_INTERVAL_MS` | No | `300000` | Delay between runs of the sweeper that finishes interrupted photo quarantines (`app.photos.quarantine-sweep-interval-ms`). See [Photo quarantine](#photo-quarantine) |
+| `PHOTO_REVIEW_QUEUE_REFRESH_INTERVAL_MS` | No | `30000` | Delay between refreshes of the cached `photo.review.queue.depth` gauge (`app.photos.review-queue-refresh-interval-ms`). See [Queue depth metric](#queue-depth-metric) |
+| `PHOTO_REVIEW_QUEUE_REFRESH_INITIAL_DELAY_MS` | No | `5000` | Delay before the first depth refresh after startup (`app.photos.review-queue-refresh-initial-delay-ms`). See [Queue depth metric](#queue-depth-metric) |
 | `REPORT_CLAIM_TTL_MINUTES` | No | `240` | Age in minutes at which a report claim becomes stale: any admin can then take the report over (`app.report.claim-ttl-minutes`). Must be greater than zero, otherwise startup fails. See [Reports triage](#reports-triage) |
 | `MODERATION_APPEAL_EMAIL` | Yes | none | Support address every moderation notice tells the user to write to when contesting a decision (`app.moderation.appeal-email`). No default: startup fails when it is blank or not an email address. See [Moderation notices](#moderation-notices) |
 | `ADMIN_JWT_SECRET` | Yes | none | Base64 text of at least 64 bytes that signs operator tokens (`app.admin.jwt-secret`). Must differ from `JWT_SECRET`. No default: startup fails if it is blank, weak or equal to `JWT_SECRET`. See [Generating admin secrets](#generating-admin-secrets) |
@@ -236,6 +238,29 @@ A removed photo must stop being reachable through its public URL while the evide
 - **Deleting a cat profile.** Deleting a cat removes all its photo rows and public objects. REMOVED photos of that cat still `PENDING` are quarantined first. If any of them cannot be quarantined (for example storage is down) the deletion is rejected with 409 and nothing is deleted, so the evidence is never lost with the cascade; retry once storage is back.
 - **Open decision for the owner (not decided in this phase).** Quarantined originals are kept indefinitely and are readable only with the application's storage credentials. There is no retention period, no purge job, and no legal-hold or illegal-content (for example child-safety) reporting procedure. The retention and reporting policy must be decided before launch.
 
+### Photo review queue
+
+- **What the queue is.** Every photo whose upload is confirmed (status `ACTIVE`) enters the review state `PENDING_REVIEW` and stays visible to everyone meanwhile; review never hides a photo. Photos that existed when migration V31 ran start `APPROVED`, so the queue begins empty and only photos uploaded afterwards appear. An upload that was never confirmed (`PENDING`) and a removed photo are never queued.
+- **Route.** Operators list it through `GET /api/admin/photos/review-queue` with the optional query parameters `photoType` (`user` or `cat`, lowercase, case-sensitive), `limit` (default 50, clamped to 1 to 200) and `cursor` (the opaque `nextCursor` of the previous page). User and cat photos come in one list. An unknown `photoType`, a malformed `cursor` or a non-numeric `limit` is `400` with a fixed message that never repeats the input. An empty queue, or a page after the last row, is `200` with an empty `items` and a null `nextCursor`. Reading is not audited.
+- **Order.** Photos with open reports come first: the count of photo reports in status `OPEN` or `IN_REVIEW`, highest first (`RESOLVED` reports are not counted). Among equal counts the oldest photo comes first, then photo type, then photo id, so unreported photos are a plain oldest-first queue and the order is total and stable across pages. The open count is live: a report resolved between two page requests can move a row, which may then be seen late or skipped.
+- **Row content.** Each row carries the photo type, the photo id, the owner (`userId` and `displayName`, null when the owner has no profile), the cat (`catId` and `name`, only for a cat photo), the rendition storage keys `s3Key`, `thumbnailS3Key` and `mediumS3Key`, `uploadedAt` and `openReportCount`. The keys are the same values the other photo responses return, not absolute URLs: the admin panel resolves them against the public photo bucket, and no public base URL setting exists. `uploadedAt` is the row creation time, which is the presign time and can precede the confirm by up to `app.photos.pending-expiry-minutes`. A row never says who reported the photo.
+- **Approval.** An operator takes a reviewed photo out of the queue with `POST /api/admin/photos/{type}/{photoId}/approve`, where `type` is `user` or `cat` (lowercase, case-sensitive). The body and its `reason` are optional (free text of at most 1000 characters, blank counts as absent); an applied approval is audited as `PHOTO_APPROVED` in the same transaction. The photo stays `ACTIVE` and visible and records the reviewing admin and time. Approving is idempotent: a photo that is already approved answers `200` with `applied` false and writes no audit row. A removed photo is refused with `409` `PHOTO_REMOVED` and a photo that is not active with `409` `PHOTO_NOT_ACTIVE`. Approval does not notify the owner (it is not a sanction), and it never resolves or changes a report; an admin resolves reports separately, with outcome `PHOTO_REMOVED` or `NO_ACTION`, through the report triage routes. The `PHOTO_APPROVED` action is documented in the audit action table.
+- **Removal.** A queued photo is removed with the existing `POST /api/admin/photos/{type}/{photoId}/remove` route (see [Photo removal](#photo-removal)); there is no queue-scoped removal route. The photo leaves the queue because it is no longer `ACTIVE`. Removing a photo, or approving it later, never resolves its reports: an admin resolves them with outcome `PHOTO_REMOVED` or `NO_ACTION` through the report triage routes.
+
+#### Queue depth metric
+
+```yaml
+app:
+  photos:
+    review-queue-refresh-interval-ms: ${PHOTO_REVIEW_QUEUE_REFRESH_INTERVAL_MS:30000}
+    review-queue-refresh-initial-delay-ms: ${PHOTO_REVIEW_QUEUE_REFRESH_INITIAL_DELAY_MS:5000}
+```
+
+- **The gauge.** `photo.review.queue.depth` reports how many photos wait in the review queue, as four series tagged `type` (`user` or `cat`) and `reported` (`true` when the photo has at least one photo report in status `OPEN` or `IN_REVIEW`, counted once per photo however many reports it has). The four values always sum to the number of rows the review-queue route lists. No other tag exists: no photo, user or reporter identifier is ever a label.
+- **Cached, never per scrape.** One grouped query, run by a scheduled job every `PHOTO_REVIEW_QUEUE_REFRESH_INTERVAL_MS` (default 30 seconds), fills the four values; reading the gauge or the metrics endpoint never queries the database. The values therefore lag by up to one interval, and they read 0 until the first refresh, `PHOTO_REVIEW_QUEUE_REFRESH_INITIAL_DELAY_MS` (default 5 seconds) after startup. A failed refresh keeps the previous values and logs one fixed line (`Photo review queue depth refresh failed`) without the exception text; repeated lines mean the numbers are going stale.
+- **Reading it.** Only operators can read it, through the admin-secured metrics endpoint: `GET /actuator/metrics/photo.review.queue.depth` with an admin bearer token, optionally narrowed with `?tag=type:cat&tag=reported:true`. Anonymous callers and end-user tokens get `401`. No external metrics exporter or extra dependency is involved.
+- **Several instances.** Every instance runs its own refresh job against the same database and reports the same numbers (within one interval). Read one instance, or take the maximum across instances, never the sum.
+
 ### Moderation notices
 
 When an admin warns a user, suspends them, bans them or removes one of their photos, the user is told. Lifting a sanction sends no notice.
@@ -407,6 +432,7 @@ Every admin action that matters writes one row to `admin_audit_log` in the same 
 | `REPORT_RESOLVED` | A claimed report was closed with an outcome (`target_type` `REPORT`, `target_id` the report id); one row per report, also for a bulk resolve. A rejected resolve writes no row |
 | `REPORT_DISMISSED` | A claimed report was closed with outcome `DISMISSED` (`target_type` `REPORT`, `target_id` the report id); one row per report. A rejected dismissal writes no row |
 | `REPORTER_REVEALED` | An admin looked up the reporter of one report (`target_type` `REPORT`, `target_id` the report id); `details` never carries the reporter identity. A rejected reveal writes no row |
+| `PHOTO_APPROVED` | An admin approved a photo in the review queue (`target_type` `USER_PHOTO` or `CAT_PHOTO`, `target_id` the photo id); `reason` is optional and may be empty, and `details` names the owner user id. Approving an already approved photo writes no row |
 
 A rejected business action (a `409`, a validation `400`) rolls back and writes no row. A sign-in step that cannot name an account (an unparseable or expired challenge) writes no row either.
 
@@ -518,10 +544,10 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,metrics
 ```
 
-Only the `health` endpoint is exposed. Component details (S3 connectivity, WebSocket status) are visible to authenticated users only.
+`health` stays public: anonymous callers get the aggregate status, and component details (S3 connectivity, WebSocket status) are visible to authenticated users only. `metrics` is exposed only through the operator chain: `GET /actuator/metrics` (meter names) and `GET /actuator/metrics/{name}` need `Authorization: Bearer <admin access token>` and answer 401 for anonymous callers, app-user tokens and revoked admin sessions. No other actuator endpoint is exposed. Meters live in the in-process Micrometer registry; no exporter or registry dependency is added.
 
 ### Server
 

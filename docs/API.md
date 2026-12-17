@@ -681,6 +681,10 @@ Returns application health status. Component details (S3, WebSocket) visible to 
 {"status": "UP"}
 ```
 
+### GET `/actuator/metrics/{name}` (admin token)
+
+Requires an admin access token (`Authorization: Bearer <admin access token>`); anonymous callers, app-user tokens and revoked admin sessions get 401. Returns the Spring Boot metrics body with `name`, `measurements` and `availableTags`, with an optional `?tag=name:value` drill-down; `GET /actuator/metrics` lists the registered meter names.
+
 ---
 
 ## OpenAPI

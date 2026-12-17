@@ -166,6 +166,7 @@ All errors return [RFC 7807 Problem Detail](https://www.rfc-editor.org/rfc/rfc78
 
 ### Observability
 - Spring Actuator health endpoint at `/actuator/health` (public access, details require auth)
+- Spring Actuator metrics endpoint at `/actuator/metrics` and `/actuator/metrics/{name}`: served by the operator (admin JWT) filter chain and requires an admin access token; every other caller gets 401
 - Custom health indicators: `S3HealthIndicator` (bucket connectivity), `WebSocketHealthIndicator`
 - Rate limiting: Bucket4j on auth endpoints — 10 requests/minute per IP, `X-RateLimit-Remaining` and `Retry-After` headers
 

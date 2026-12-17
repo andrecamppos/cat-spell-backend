@@ -16,7 +16,8 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import java.time.Clock
 
 /**
- * The operator trust boundary (ADM-01): an order-1 chain scoped to every path under `/api/admin`. Everything except the four POST
+ * The operator trust boundary (ADM-01): an order-1 chain scoped to every path under `/api/admin` plus the metrics actuator
+ * endpoint (`/actuator/metrics`, D-13). Everything except the four POST
  * auth paths needs ROLE_ADMIN, which only [AdminJwtAuthenticationFilter] can grant. The filter is constructed here, not
  * exposed as a bean, so it can never be registered by Boot outside this chain.
  */
@@ -35,7 +36,7 @@ class AdminSecurityConfig {
         cors: AdminCorsPolicy
     ): SecurityFilterChain {
         http
-            .securityMatcher("/api/admin/**")
+            .securityMatcher("/api/admin/**", "/actuator/metrics", "/actuator/metrics/**")
             .csrf { it.disable() }
             .cors { it.configurationSource(cors.source) }
             .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }

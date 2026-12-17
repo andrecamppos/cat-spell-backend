@@ -334,12 +334,35 @@ class AdminAuditIntegrationTest : BaseIntegrationTest() {
         "POST /api/admin/auth/change-password"
     )
 
+    /**
+     * Mutating routes whose reason is optional. D-08 of Phase 23 locks the photo approve reason as optional (a reviewer should be
+     * able to approve in one click), which the mandatory-reason table cannot express. The route is still audited: the dedicated
+     * test `an optional-reason route writes exactly one SUCCESS audit row with and without a reason` proves it. Keep this set
+     * minimal; a route listed here must not also be in the mandatory-reason table.
+     */
+    private val optionalReasonRoutes = setOf(
+        "POST /api/admin/photos/{type}/{photoId}/approve"
+    )
+
     private fun mutatingAdminRoutes(): Set<String> =
         AdminRouteDiscovery.discover(handlerMapping)
             .filter { it.isAdmin && it.isMutating }
             .map { it.toString() }
             .filterNot { it in ownSessionRoutes }
             .toSet()
+
+    /** Inserts one ACTIVE user photo waiting for review (every NOT NULL column supplied: the test schema has no DB defaults). */
+    private fun seedQueuedPhoto(): UUID {
+        val owner = seedUser("review-owner-${++sequence}@example.com")
+        val photoId = UUID.randomUUID()
+        val now = Timestamp.from(Instant.now().truncatedTo(ChronoUnit.SECONDS))
+        jdbcTemplate.update(
+            "INSERT INTO user_photos (id, user_id, s3_key, display_order, content_type, file_size_bytes, status, created_at, " +
+                "review_status) VALUES (?, ?, ?, 0, 'image/jpeg', 1024, 'ACTIVE', ?, 'PENDING_REVIEW')",
+            photoId, owner, "photos/$owner/$photoId.jpg", now
+        )
+        return photoId
+    }
 
     // ---- Test 9 ----
 
@@ -401,17 +424,65 @@ class AdminAuditIntegrationTest : BaseIntegrationTest() {
 
     @Test
     fun `every discovered mutating admin route is in the coverage table`() {
-        val discovered = mutatingAdminRoutes()
+        val discovered = mutatingAdminRoutes() - optionalReasonRoutes
         val covered = table().map { it.route }.toSet()
 
         val unaudited = discovered - covered
         assertTrue(
             unaudited.isEmpty(),
             "mutating admin route(s) $unaudited have no audit coverage entry: add one to the table so the call is " +
-                "proven to write an audit row with a mandatory reason (ADM-12, D-08, D-09)"
+                "proven to write an audit row with a mandatory reason (ADM-12, D-08, D-09), or, only when the product " +
+                "decision makes the reason optional, add it to optionalReasonRoutes with its own audit test"
         )
         assertEquals(discovered, covered, "the coverage table lists routes that no longer exist: ${covered - discovered}")
         assertTrue(discovered.size >= 8, "expected at least the eight audited mutating routes, discovered ${discovered.size}")
+    }
+
+    @Test
+    fun `every optional-reason exemption is a real mutating route and is not also in the mandatory-reason table`() {
+        val discovered = mutatingAdminRoutes()
+        val mandatory = table().map { it.route }.toSet()
+
+        val stale = optionalReasonRoutes - discovered
+        assertTrue(stale.isEmpty(), "optionalReasonRoutes lists route(s) that no longer exist: $stale")
+        val both = optionalReasonRoutes.intersect(mandatory)
+        assertTrue(both.isEmpty(), "route(s) $both are exempt from the mandatory reason and also in the mandatory-reason table")
+    }
+
+    @Test
+    fun `an optional-reason route writes exactly one SUCCESS audit row with and without a reason`() {
+        val approvePath = { photoId: UUID -> "/api/admin/photos/user/$photoId/approve" }
+
+        // Without a body at all.
+        val first = seedQueuedPhoto()
+        var before = auditCount()
+        mockMvc.perform(post(approvePath(first)).header("Authorization", support.bearer(acting.token))).andExpect(status().isOk)
+        assertEquals(before + 1, auditCount(), "an approval without a reason writes exactly one audit row")
+        var row = latestAudit()
+        assertEquals("PHOTO_APPROVED", row["action"])
+        assertEquals("SUCCESS", row["outcome"])
+        assertEquals(acting.admin.id.toString(), row["actor_admin_id"].toString())
+        assertEquals("USER_PHOTO", row["target_type"])
+        assertEquals(first.toString(), row["target_id"])
+        assertEquals(null, row["reason"])
+
+        // With a reason.
+        val second = seedQueuedPhoto()
+        before = auditCount()
+        postJson(approvePath(second), mapOf("reason" to "checked by hand"), acting.token).andExpect(status().isOk)
+        assertEquals(before + 1, auditCount(), "an approval with a reason writes exactly one audit row")
+        row = latestAudit()
+        assertEquals("PHOTO_APPROVED", row["action"])
+        assertEquals("SUCCESS", row["outcome"])
+        assertEquals(acting.admin.id.toString(), row["actor_admin_id"].toString())
+        assertEquals("USER_PHOTO", row["target_type"])
+        assertEquals(second.toString(), row["target_id"])
+        assertEquals("checked by hand", row["reason"])
+
+        // A repeat on the already approved photo is a 200 no-op without a new row.
+        before = auditCount()
+        postJson(approvePath(second), mapOf("reason" to "again"), acting.token).andExpect(status().isOk)
+        assertEquals(before, auditCount(), "a repeat approval writes no audit row")
     }
 
     // ---- Test 12: canary ----

@@ -4,6 +4,7 @@ import com.catspell.api.cat.model.*
 import com.catspell.api.common.exception.CatPhotoLimitExceededException
 import com.catspell.api.common.exception.InvalidPhotoTypeException
 import com.catspell.api.common.exception.ResourceNotFoundException
+import com.catspell.api.profile.model.PhotoReviewStatus
 import com.catspell.api.profile.model.PhotoStatus
 import com.catspell.api.profile.service.PhotoRenditions
 import com.catspell.api.profile.service.StorageService
@@ -115,6 +116,7 @@ class CatPhotoService(
         photo.thumbnailS3Key = thumbnailKey
         photo.mediumS3Key = mediumKey
         photo.status = "ACTIVE"
+        photo.reviewStatus = PhotoReviewStatus.PENDING_REVIEW
         photo.fileSizeBytes = originalBytes.size.toLong()
         val saved = catPhotoRepository.save(photo)
 

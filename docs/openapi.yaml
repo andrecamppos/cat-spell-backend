@@ -2277,6 +2277,104 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
 
+  /api/admin/photos/{type}/{photoId}/approve:
+    post:
+      operationId: approvePhoto
+      tags: [Admin]
+      summary: Approve a photo in the review queue
+      description: |
+        Marks an ACTIVE user photo (`type` `user`) or cat photo (`type` `cat`) as
+        reviewed: its review state moves from `PENDING_REVIEW` to `APPROVED`, with the
+        acting admin and the time kept on the row, and it leaves the review queue. The
+        photo stays `ACTIVE` and visible. The reason is optional free text (at most
+        1000 characters, blank is treated as absent) and the body may be omitted
+        entirely. Audited as `PHOTO_APPROVED` in the same transaction (target type
+        `USER_PHOTO` or `CAT_PHOTO`). Approving an already approved photo is an
+        idempotent `200` with `applied` false and no audit row. A `REMOVED` photo is
+        `409` `PHOTO_REMOVED` and a photo that is not `ACTIVE` (an upload still
+        `PENDING`) is `409` `PHOTO_NOT_ACTIVE`. Two concurrent approvals produce one
+        approval. Approving does not notify the owner and never changes the status of
+        the photo's reports (an admin resolves them separately). The `type` segment is
+        lowercase and case-sensitive; any other value is `400`. An id that belongs to
+        the other photo type is `404`.
+      security:
+        - adminBearer: []
+      parameters:
+        - $ref: '#/components/parameters/photoType'
+        - $ref: '#/components/parameters/photoId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovePhotoRequest'
+      responses:
+        '200':
+          description: Photo approved, or already approved (`applied` false)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovePhotoResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '404':
+          $ref: '#/components/responses/AdminNotFound'
+        '409':
+          $ref: '#/components/responses/AdminConflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /api/admin/photos/review-queue:
+    get:
+      operationId: listPhotoReviewQueue
+      tags: [Admin]
+      summary: List the photos waiting for review
+      description: |
+        The queue holds the ACTIVE user and cat photos whose review state is
+        `PENDING_REVIEW`, both photo types together; an upload that was never
+        confirmed, a removed photo and an approved photo never appear. Rows are
+        ordered by open-report count descending (an open report is a photo report in
+        status OPEN or IN_REVIEW; RESOLVED reports are not counted), then oldest first,
+        then photo type, then photo id, so the order is total and stable. Page with the
+        keyset `nextCursor` (null on the last page); an empty queue, or a page after
+        the last row, is `200` with an empty `items`. `photoType` limits the queue to
+        one photo type (exact, lowercase, case-sensitive). Each row carries the
+        rendition storage keys (`s3Key`, `thumbnailS3Key`, `mediumS3Key`), exactly as
+        the other photo responses do, not absolute URLs. `uploadedAt` is the row
+        creation time, which is the presign time and can precede the confirm by up to
+        the pending-upload expiry. A row never says who reported the photo, only how
+        many open reports it has. A queued photo is removed through the existing
+        `POST /api/admin/photos/{type}/{photoId}/remove` route and leaves the queue
+        because it is no longer ACTIVE. Any signed-in admin may read; reading is not
+        audited. An unknown `photoType`, a malformed `cursor` or a non-numeric `limit`
+        is `400`; `limit` outside 1 to 200 is clamped.
+      security:
+        - adminBearer: []
+      parameters:
+        - name: photoType
+          in: query
+          description: Limits the queue to one photo type (exact and case-sensitive); both types when absent
+          schema:
+            type: string
+            enum: [user, cat]
+        - $ref: '#/components/parameters/reportLimit'
+        - $ref: '#/components/parameters/reportCursor'
+      responses:
+        '200':
+          description: One page of queued photos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhotoReviewQueuePage'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/AdminUnauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
   /api/admin/reports/groups:
     get:
       operationId: listReportGroups
@@ -2682,6 +2780,7 @@ paths:
               - REPORT_RESOLVED
               - REPORT_DISMISSED
               - REPORTER_REVEALED
+              - PHOTO_APPROVED
         - name: targetType
           in: query
           description: Exact match on the affected object type
@@ -4256,6 +4355,92 @@ components:
         applied:
           type: boolean
           description: False when the photo was already removed and nothing was written
+
+    ApprovePhotoRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 1000
+          description: Optional free-text reason kept in the audit row only; blank is treated as absent
+
+    ApprovePhotoResponse:
+      type: object
+      required: [photoId, status, applied]
+      properties:
+        photoId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [APPROVED]
+        applied:
+          type: boolean
+          description: False when the photo was already approved and nothing was written
+
+    PhotoReviewQueuePage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PhotoReviewQueueItem'
+        nextCursor:
+          type: string
+          nullable: true
+          description: Opaque cursor of the next page; null on the last page
+
+    PhotoReviewQueueItem:
+      type: object
+      required: [photoType, photoId, owner, s3Key, uploadedAt, openReportCount]
+      description: One photo waiting for review. There is no reporter property of any kind.
+      properties:
+        photoType:
+          type: string
+          enum: [user, cat]
+        photoId:
+          type: string
+          format: uuid
+        owner:
+          type: object
+          required: [userId]
+          properties:
+            userId:
+              type: string
+              format: uuid
+            displayName:
+              type: string
+              nullable: true
+              description: Null when the owner has no profile
+        cat:
+          type: object
+          nullable: true
+          description: The cat a cat photo belongs to; null for a user photo
+          required: [catId, name]
+          properties:
+            catId:
+              type: string
+              format: uuid
+            name:
+              type: string
+        s3Key:
+          type: string
+          description: Storage key of the original, to be resolved against the public bucket
+        thumbnailS3Key:
+          type: string
+          nullable: true
+        mediumS3Key:
+          type: string
+          nullable: true
+        uploadedAt:
+          type: string
+          format: date-time
+          description: Row creation time, which is the presign time and can precede the confirm
+        openReportCount:
+          type: integer
+          format: int64
+          description: Photo reports on this photo that are OPEN or IN_REVIEW
 
     # ── Reports triage ────────────────────────────────────────────────
     PhotoReportRequest:

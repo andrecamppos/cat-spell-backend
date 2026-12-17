@@ -3,18 +3,17 @@ gsd_state_version: "1.0"
 milestone: v2.3
 milestone_name: Admin Moderation
 current_phase: 23
-current_phase_name: Photo Review Queue
-status: "Phase 22 shipped — PR #25"
-stopped_at: Phase 22 complete, ready to plan Phase 23
-last_updated: "2026-12-15T22:22:21.879Z"
-last_activity: 2026-12-15
-state_head: b03da870756188105093f14dc3c0f75d210d3fe8
+status: "Phase 23 shipped — PR #26"
+stopped_at: Phase 23 complete — all phases complete
+last_updated: "2026-12-17T14:05:00.330Z"
+last_activity: 2026-12-17
+state_head: 6dd2c56b24e11b20505d8ea21018ddd94b5e1f90
 progress:
   total_phases: 5
-  completed_phases: 4
-  total_plans: 41
-  completed_plans: 41
-  percent: 17
+  completed_phases: 5
+  total_plans: 46
+  completed_plans: 46
+  percent: 22
 ---
 
 # Project State
@@ -24,16 +23,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 
 **Core value:** Cat-preferred discovery — cat cards for cat owners, human cards for cat lovers without cats.
-**Current focus:** Phase 22 — Reports Triage
+**Current focus:** Phase 23 — Photo Review Queue
 
 ## Current Position
 
-Phase: 23 — Photo Review Queue
+Phase: 23
 Plan: Not started
-Status: Phase 22 shipped — PR #25
-Last activity: 2026-12-15
+Status: Phase 23 shipped — PR #26
+Last activity: 2026-12-17
 
-Progress: [██░░░░░░░░] 17%
+Progress: [██░░░░░░░░] 22%
 
 ## Milestone History
 
@@ -91,6 +90,11 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 22 P04 | 39 min | 3 tasks | 5 files |
 | Phase 22 P05 | 40 min | 3 tasks | 12 files |
 | Phase 22 P06 | 69 min | 3 tasks | 9 files |
+| Phase 23 P01 | 12 min | 2 tasks | 8 files |
+| Phase 23 P02 | 13 min | 3 tasks | 9 files |
+| Phase 23 P03 | 38 min | 3 tasks | 8 files |
+| Phase 23 P04 | 30 min | 3 tasks | 9 files |
+| Phase 23 P05 | 10min | 3 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -167,6 +171,13 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 22]: [22-05] Outcome references must belong to the reported user (WARNED need not carry the report id; PHOTO_REMOVED must be a REMOVED photo and for a photo report the report's own photo); warn, suspend and ban accept an optional validated reportId, a ban on an already banned user links nothing
 - [Phase 22]: Reporter reveal allowed for any signed-in admin on a report in any status without a claim; mandatory reason plus one identity-free audit row per call attribute every reveal
 - [Phase 22]: Reveal audit details carry only reporterDeleted=true|false; a deleted reporter still writes the row and answers 200 with reporter null
+- [Phase 23]: [23-01] Metrics actuator endpoint exposed (include health,metrics) and claimed by the admin JWT chain; no /actuator/** deny-all on the user chain
+- [Phase 23]: [23-01] A2 resolved: MeterRegistry present in @SpringBootTest, no @AutoConfigureMetrics or new test dependency needed
+- [Phase 23]: 23-02: column DEFAULT 'APPROVED' is the V31 backfill (no UPDATE); entities repeat it via @ColumnDefault for the create-drop test schema
+- [Phase 23]: [Phase 23-03] Queue rows return rendition storage keys (s3Key, thumbnailS3Key, mediumS3Key), not URLs; no URL builder or config key (D-07 amended 2026-12-16) — Locked user decision; matches existing photo DTOs
+- [Phase 23]: [Phase 23-03] photoType selects one of six constant SQL statements (3 scopes x cursor) and is never a bind parameter — Avoids untyped NULL parameters and keeps request text out of SQL
+- [Phase 23]: [23-04] Approve reason is optional (D-08 over the ADM-12 mandatory-reason rule) via an explicit, stale-checked optionalReasonRoutes exemption; an applied approval always writes one PHOTO_APPROVED audit row — Locked product decision; the audit-coverage guard stays strict for every other route
+- [Phase 23]: [23-04] Approving a REMOVED photo is 409 PHOTO_REMOVED (not a no-op); an already APPROVED photo is a 200 no-op keeping the first reviewer; PhotoReviewService has no report, notice or storage dependency — Approve must never resurrect a removed photo or touch reports (D-10)
 
 ### Pending Todos
 
@@ -198,8 +209,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-15T18:08:08.572Z
-Stopped at: Phase 22 complete, ready to plan Phase 23
+Last session: 2026-12-16T22:10:28.320Z
+Stopped at: Phase 23 complete — all phases complete
 Resume file: None
 
 ---

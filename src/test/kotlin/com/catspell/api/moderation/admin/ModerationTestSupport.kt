@@ -17,6 +17,10 @@ import java.util.UUID
  * The `seed*` methods insert photo rows directly (every NOT NULL column is supplied: the create-drop test schema has no
  * database defaults) in any status and upload no object, so they suit state and rejection tests. For tests that need real
  * stored objects, create the photo through the public upload flow and read it back with `latest*Photo`.
+ *
+ * Review state (Phase 23): [seedUserPhoto] and [seedCatPhoto] also take `reviewStatus` (default APPROVED, like every row that
+ * predates the review queue), `reviewedAt`, `reviewedByAdminId` and `createdAt`, so queue tests can seed PENDING_REVIEW rows
+ * and control `created_at` for ordering and tie tests. The defaults reproduce the earlier behaviour for existing callers.
  */
 class ModerationTestSupport(
     private val jdbcTemplate: JdbcTemplate,
@@ -36,9 +40,16 @@ class ModerationTestSupport(
         displayOrder: Int = 0,
         removedAt: Instant? = null,
         quarantineState: String? = null,
-        withMediumKey: Boolean = true
+        withMediumKey: Boolean = true,
+        reviewStatus: String = "APPROVED",
+        reviewedAt: Instant? = null,
+        reviewedByAdminId: UUID? = null,
+        createdAt: Instant = Instant.now().truncatedTo(ChronoUnit.SECONDS)
     ): SeededPhoto =
-        seed("user_photos", "user_id", userId, "photos/$userId", status, displayOrder, removedAt, quarantineState, withMediumKey)
+        seed(
+            "user_photos", "user_id", userId, "photos/$userId", status, displayOrder, removedAt, quarantineState, withMediumKey,
+            reviewStatus, reviewedAt, reviewedByAdminId, createdAt
+        )
 
     /** Inserts one `cat_photos` row with unique storage keys and returns it. No object is uploaded. See [seedUserPhoto]. */
     fun seedCatPhoto(
@@ -47,10 +58,18 @@ class ModerationTestSupport(
         displayOrder: Int = 0,
         removedAt: Instant? = null,
         quarantineState: String? = null,
-        withMediumKey: Boolean = true
+        withMediumKey: Boolean = true,
+        reviewStatus: String = "APPROVED",
+        reviewedAt: Instant? = null,
+        reviewedByAdminId: UUID? = null,
+        createdAt: Instant = Instant.now().truncatedTo(ChronoUnit.SECONDS)
     ): SeededPhoto =
-        seed("cat_photos", "cat_profile_id", catId, "cats/$catId", status, displayOrder, removedAt, quarantineState, withMediumKey)
+        seed(
+            "cat_photos", "cat_profile_id", catId, "cats/$catId", status, displayOrder, removedAt, quarantineState, withMediumKey,
+            reviewStatus, reviewedAt, reviewedByAdminId, createdAt
+        )
 
+    @Suppress("LongParameterList")
     private fun seed(
         table: String,
         ownerColumn: String,
@@ -60,7 +79,11 @@ class ModerationTestSupport(
         order: Int,
         removedAt: Instant?,
         quarantineState: String?,
-        withMediumKey: Boolean
+        withMediumKey: Boolean,
+        reviewStatus: String,
+        reviewedAt: Instant?,
+        reviewedByAdminId: UUID?,
+        createdAt: Instant
     ): SeededPhoto {
         val id = UUID.randomUUID()
         val photo = SeededPhoto(
@@ -68,11 +91,13 @@ class ModerationTestSupport(
         )
         jdbcTemplate.update(
             "INSERT INTO $table (id, $ownerColumn, s3_key, thumbnail_s3_key, medium_s3_key, display_order, content_type, " +
-                "file_size_bytes, status, created_at, removed_at, quarantine_state) " +
-                "VALUES (?, ?, ?, ?, ?, ?, 'image/jpeg', 1024, ?, ?, ?, ?)",
+                "file_size_bytes, status, created_at, removed_at, quarantine_state, review_status, reviewed_at, " +
+                "reviewed_by_admin_id) " +
+                "VALUES (?, ?, ?, ?, ?, ?, 'image/jpeg', 1024, ?, ?, ?, ?, ?, ?, ?)",
             id, ownerId, photo.s3Key, photo.thumbnailKey, photo.mediumKey, order, status,
-            Timestamp.from(Instant.now().truncatedTo(ChronoUnit.SECONDS)),
-            removedAt?.let { Timestamp.from(it) }, quarantineState
+            Timestamp.from(createdAt),
+            removedAt?.let { Timestamp.from(it) }, quarantineState,
+            reviewStatus, reviewedAt?.let { Timestamp.from(it) }, reviewedByAdminId
         )
         return photo
     }

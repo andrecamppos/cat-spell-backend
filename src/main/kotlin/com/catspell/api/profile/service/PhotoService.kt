@@ -112,6 +112,7 @@ class PhotoService(
         photo.thumbnailS3Key = thumbnailKey
         photo.mediumS3Key = mediumKey
         photo.status = "ACTIVE"
+        photo.reviewStatus = PhotoReviewStatus.PENDING_REVIEW
         photo.fileSizeBytes = originalBytes.size.toLong()
         val saved = userPhotoRepository.save(photo)
 

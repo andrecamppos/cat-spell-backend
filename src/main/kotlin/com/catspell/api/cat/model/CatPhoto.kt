@@ -1,7 +1,9 @@
 package com.catspell.api.cat.model
 
 import com.catspell.api.moderation.model.SanctionReasonCode
+import com.catspell.api.profile.model.PhotoReviewStatus
 import jakarta.persistence.*
+import org.hibernate.annotations.ColumnDefault
 import java.time.Instant
 import java.util.UUID
 
@@ -54,7 +56,18 @@ class CatPhoto(
     var removalReason: String? = null,
 
     @Column(name = "quarantine_state", length = 10)
-    var quarantineState: String? = null
+    var quarantineState: String? = null,
+
+    // The create-drop test schema has no database defaults, so the default is declared here too (V31 backfills via DEFAULT).
+    @ColumnDefault("'APPROVED'")
+    @Column(name = "review_status", nullable = false, length = 16)
+    var reviewStatus: String = PhotoReviewStatus.APPROVED,
+
+    @Column(name = "reviewed_at")
+    var reviewedAt: Instant? = null,
+
+    @Column(name = "reviewed_by_admin_id")
+    var reviewedByAdminId: UUID? = null
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
