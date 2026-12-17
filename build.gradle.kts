@@ -66,6 +66,7 @@ dependencies {
 
 tasks.withType<Test> {
     useJUnitPlatform()
+    maxHeapSize = "2g"
     environment("TESTCONTAINERS_RYUK_DISABLED", "true")
     if (System.getenv("DOCKER_HOST") == null) {
         // Windows exposes the Podman machine as a named pipe; macOS/Linux as a unix socket.
