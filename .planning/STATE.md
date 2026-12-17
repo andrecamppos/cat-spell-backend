@@ -2,18 +2,20 @@
 gsd_state_version: "1.0"
 milestone: v2.3
 milestone_name: Admin Moderation
-current_phase: 23
+current_phase: "23.1"
+current_phase_name: address-tech-debt-email-change-vs-sanction-race
 status: "Phase 23 shipped — PR #26"
 stopped_at: Phase 23 complete — all phases complete
-last_updated: "2026-12-17T14:05:00.330Z"
+last_updated: "2026-12-17T14:59:56.154Z"
 last_activity: 2026-12-17
-state_head: 6dd2c56b24e11b20505d8ea21018ddd94b5e1f90
+last_activity_desc: Phase 23.1 planning complete
+state_head: 7cc8828ff089a4cfdc622add391d8b79833107b1
 progress:
-  total_phases: 5
+  total_phases: 6
   completed_phases: 5
-  total_plans: 46
+  total_plans: 49
   completed_plans: 46
-  percent: 22
+  percent: 83
 ---
 
 # Project State
@@ -27,12 +29,12 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 
 ## Current Position
 
-Phase: 23
+Phase: 23.1 (address-tech-debt-email-change-vs-sanction-race) — READY TO EXECUTE
 Plan: Not started
 Status: Phase 23 shipped — PR #26
-Last activity: 2026-12-17
+Last activity: 2026-12-17 — Phase 23.1 planning complete
 
-Progress: [██░░░░░░░░] 22%
+Progress: [████████░░] 83%
 
 ## Milestone History
 
@@ -104,6 +106,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - 2026-10-03: Phase 18 added — Address tech debt: post-block redelivery + waitlist review warnings
 - 2026-09-24: v2.2 roadmap created — Phases 13-17, 20 requirements mapped
 - 2026-08-07: v2.1 roadmap completed — Phases 10-12, 19 requirements mapped
+- Phase 23.1 inserted after Phase 23: Address tech debt: email-change vs sanction race (URGENT)
 
 ### Decisions
 
