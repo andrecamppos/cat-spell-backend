@@ -3,12 +3,11 @@ gsd_state_version: "1.0"
 milestone: v2.3
 milestone_name: Admin Moderation
 current_phase: 23
-status: completed
+status: "Phase 23 shipped — PR #26"
 stopped_at: Phase 23 complete — all phases complete
-last_updated: "2026-12-17T13:46:19.346Z"
+last_updated: "2026-12-17T14:05:00.330Z"
 last_activity: 2026-12-17
-last_activity_desc: Phase 23 complete
-state_head: fe0ded122504595a81436a471ce18a41d375ee1f
+state_head: 6dd2c56b24e11b20505d8ea21018ddd94b5e1f90
 progress:
   total_phases: 5
   completed_phases: 5
@@ -30,8 +29,8 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 
 Phase: 23
 Plan: Not started
-Status: All phases complete
-Last activity: 2026-12-17 — Phase 23 complete
+Status: Phase 23 shipped — PR #26
+Last activity: 2026-12-17
 
 Progress: [██░░░░░░░░] 22%
 
