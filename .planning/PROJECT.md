@@ -2,7 +2,7 @@
 
 ## What This Is
 
-The backend API for Cat Spell — a dating app for cat lovers and cat owners. It powers a "see the cat before the owner" experience where users browse cat profiles in the swipe screen and can optionally tap through to the owner's profile. The backend serves a mobile app (built in a separate repo) via REST and WebSocket APIs, handling user/cat profiles, swipe-based discovery with geolocation filtering, mutual match detection, real-time chat, push notifications, account recovery, and launch-readiness controls: user safety tools (block, unmatch, report), an 18+ signup gate, invite-only signup, and a waitlist API for the landing page.
+The backend API for Cat Spell — a dating app for cat lovers and cat owners. It powers a "see the cat before the owner" experience where users browse cat profiles in the swipe screen and can optionally tap through to the owner's profile. The backend serves a mobile app (built in a separate repo) via REST and WebSocket APIs, handling user/cat profiles, swipe-based discovery with geolocation filtering, mutual match detection, real-time chat, push notifications, account recovery, and launch-readiness controls: user safety tools (block, unmatch, report), an 18+ signup gate, invite-only signup, a waitlist API for the landing page, and operator moderation through separate admin accounts (sanctions, reports triage, photo review).
 
 ## Core Value
 
@@ -10,28 +10,19 @@ Cat-preferred discovery — users with cats show cat-first (fall for the cat, th
 
 ## Current State
 
-**Shipped:** v2.2 Safety, Moderation & Gated Access (2026-10-05). Shipped bidirectional blocking and unmatch enforced on every read and send path, user reports with an operator email and an optional block, a server-side 18+ signup gate behind an `AgeVerifier` seam, invite-only signup with hashed single-use codes and referral attribution, and a double-opt-in waitlist API that operators convert into invites. A hardening phase (18) closed the milestone audit's tech debt.
+**Shipped:** v2.3 Admin Moderation (2026-12-18). Operators now sign in with separate admin accounts (password + TOTP, 15-minute access tokens with rotating refresh capped at 8 hours, append-only audit log) and the shared `X-Admin-Token` is gone. Suspended and banned users are locked out of login, live STOMP sessions, discovery, matches, chat and push. Admins suspend, ban, lift, warn and remove photos with a mandatory reason and the user is notified after commit. Reports are a claimable, filterable triage queue (including photo reports), and photos are reviewed after upload through a review queue ranked by open reports. Phase 23.1 closed the audit's email-change vs sanction race (CR-01, WR-01). Closed with accepted tech debt: see `milestones/v2.3-MILESTONE-AUDIT.md`.
 
-**Previously shipped:** v2.1 Account Recovery & Email Verification (2026-08-24), v2.0 Push Notifications (2026-07-30), v1.1 Mixed Discovery (2026-06-23), v1.0 MVP Backend (2026-06-16).
-
-## Current Milestone: v2.3 Admin Moderation
-
-**Goal:** Operators can moderate reported users and uploaded photos through separate admin accounts, replacing email-only reports and the shared `X-Admin-Token`.
-
-**Target features:**
-- Separate admin accounts and authentication (not a role flag on app users), with an audit log of admin actions
-- Reports triage queue (status, resolution) building on Phase 14 reports
-- Post-moderation photo review queue (photos stay visible immediately; reviewed afterward)
-- Admin actions: remove photo, suspend user, ban user, each notifying the affected user with a reason
+**Previously shipped:** v2.2 Safety, Moderation & Gated Access (2026-10-05), v2.1 Account Recovery & Email Verification (2026-08-24), v2.0 Push Notifications (2026-07-30), v1.1 Mixed Discovery (2026-06-23), v1.0 MVP Backend (2026-06-16).
 
 ## Next Milestone Goals
 
-Not yet defined. Start it with `/gsd-new-milestone`, which continues phase numbering from Phase 19. Candidates from Active:
+Not yet defined. Start it with `/gsd-new-milestone`, which continues phase numbering from Phase 24. Candidates from Active:
 
 - Launch prerequisites: confirm the production reverse-proxy shape and set `RATE_LIMIT_TRUSTED_PROXIES` and `WAITLIST_ALLOWED_ORIGINS`; give DOB-less legacy accounts a path back into discovery.
 - Member referral invites (invite quotas), building on the shipped referral attribution.
 - Cat compatibility and lifestyle scoring, plus a primary/featured cat.
 - Chat typing indicators and read receipts; notification toggles and quiet hours; direct APNs.
+- v2.3 tech debt: audit-log role split (REVOKE), remaining Phase 19 advisory warnings, controller-level rendition read-path tests.
 
 ## Requirements
 
@@ -86,8 +77,14 @@ Not yet defined. Start it with `/gsd-new-milestone`, which continues phase numbe
   - Every finding has a recorded disposition.
   - v2.2 (Phase 18) [hardens MOD-02, MOD-03, INV-02, WAIT-01..WAIT-04]
 
+- ✓ Separate admin accounts with password + TOTP login, rotating 8-hour sessions, lockout, and an append-only audit log; shared `X-Admin-Token` retired — v2.3 (Phase 19)
+- ✓ Suspended and banned users locked out of login, sessions, discovery, matches, chat and push, with a banned-email denylist — v2.3 (Phase 20)
+- ✓ Admin suspend, ban, lift, warn and photo removal with mandatory reason, quarantine and after-commit user notices — v2.3 (Phase 21)
+- ✓ Reports triage queue (claim, filter, resolve with outcome, photo reports, audited reporter reveal) — v2.3 (Phase 22)
+- ✓ Post-moderation photo review queue with approve flow and queue-depth metric — v2.3 (Phase 23)
+- ✓ Email-change confirm and sanction lift serialized with admin ban via the users-row lock — v2.3 (Phase 23.1)
+
 ### Active
-- [ ] Admin moderation — separate admin accounts, reports triage queue, post-moderation photo review, remove photo / suspend / ban with user notification (v2.3)
 - [ ] Cat compatibility scoring (temperament, energy, indoor/outdoor)
 - [ ] Lifestyle signal scoring from cat ownership patterns
 - [ ] Primary/featured cat designation for swipe feed
@@ -109,7 +106,7 @@ Not yet defined. Start it with `/gsd-new-milestone`, which continues phase numbe
 
 ## Context
 
-- **Current state:** v2.2 shipped (2026-10-05). 21,328 LOC Kotlin, 511 tests across 79 test files, Flyway migrations through V24. Five milestones complete (v1.0, v1.1, v2.0, v2.1, v2.2).
+- **Current state:** v2.3 shipped (2026-12-18). Flyway migrations through V31, 1,000+ integration tests (Testcontainers). Six milestones complete (v1.0, v1.1, v2.0, v2.1, v2.2, v2.3).
 - **Tech stack:** Kotlin + Spring Boot 4.0, PostgreSQL + PostGIS, S3 (MinIO local), WebSocket STOMP, Flyway, Testcontainers
 - **Domain:** Niche dating app targeting cat lovers/owners
 - **Architecture:** Backend-only REST + WebSocket API. Mobile app is a separate project.
@@ -118,8 +115,9 @@ Not yet defined. Start it with `/gsd-new-milestone`, which continues phase numbe
 - **Chat:** WebSocket STOMP messaging with lazy conversation creation, offline delivery, and unread tracking. Unlocked after mutual match.
 - **Push:** FCM push for matches and messages behind a `PushProvider` abstraction (APNs-ready), "offline + inactive" send decision via STOMP presence, async `AFTER_COMMIT` dispatch, dead-token pruning.
 - **Account/email:** Provider-abstracted `EmailSender` seam (no-op logging default, no network sends in dev/CI). Password recovery, email verification (hard-gate login), and self-service change-password/change-email all use hashed single-use expiring tokens, enumeration-safe responses, Bucket4j rate limiting, and session revocation.
-- **Safety & gated access:** One bidirectional block predicate is checked on every read and send path, and reconnect or rematch never resurfaces previews from hidden conversations. Reports email the operator after commit. Signup composes the age gate and then the invite gate. The public waitlist (identical 202, double opt-in) feeds operator invites. Operator routes go through one `AdminTokenFilter` (token of at least 32 characters) with a strict per-IP throttle. All per-key rate-limit stores are bounded (Caffeine), and `X-Forwarded-For` is trusted only from configured proxies, with hops canonicalized.
+- **Safety & gated access:** One bidirectional block predicate is checked on every read and send path, and reconnect or rematch never resurfaces previews from hidden conversations. Reports email the operator after commit. Signup composes the age gate and then the invite gate. The public waitlist (identical 202, double opt-in) feeds operator invites. Operator routes go through the order-1 admin JWT chain (user chain denies `/api/admin/**`) with a strict per-IP throttle. All per-key rate-limit stores are bounded (Caffeine), and `X-Forwarded-For` is trusted only from configured proxies, with hops canonicalized.
 - **Testing:** Full Testcontainers-based integration tests (PostgreSQL + PostGIS + MinIO). No H2.
+- **Admin moderation:** Separate admin identity tables, TOTP, audited mutations (same transaction, mandatory reason), `user_sanctions` enforced through one `AccountAccessGate` and `InteractionPolicy`, soft-removed photos quarantined in a private bucket, reports as a DB-enforced status queue, photos reviewed post-upload.
 - **Next focus:** Launch prerequisites (production proxy config), member referral invites, compatibility scoring, or mobile app integration.
 
 ## Constraints
@@ -160,13 +158,16 @@ Not yet defined. Start it with `/gsd-new-milestone`, which continues phase numbe
 | DOB moved to `users` and checked by an `AgeVerifier` seam at register | Single source of truth that is immutable after signup; the hard gate runs before any row is written; a vendor check can drop in without call-site changes | ✓ Good — v2.2 (Phase 15); DOB-less legacy accounts stay out of discovery (W2) |
 | Invite gate as a global on/off switch (`app.invite.enabled`, deny-by-default) rather than per-feature | Lets launch flip between public and invite-only without code changes; public mode never rejects a missing code | ✓ Good — v2.2 (Phase 16) |
 | Invite codes hashed-at-rest + single generic `403 INVITE_REQUIRED` for all failures | Mirrors the email-token model (SHA-256, atomic single-use claim); indistinguishable failures prevent code enumeration | ✓ Good — v2.2 (Phase 16) |
-| Admin issuance behind a shared-secret `X-Admin-Token` (no admin UI/role) | No admin panel yet; a constant-time header check on a permitAll route is the entire access boundary, deny-by-default on blank token | ✓ Good — v2.2 (Phase 16); revisit when an operator panel lands |
+| Admin issuance behind a shared-secret `X-Admin-Token` (no admin UI/role) | No admin panel yet; a constant-time header check on a permitAll route is the entire access boundary, deny-by-default on blank token | ✓ Good — v2.2 (Phase 16); revisit when an operator panel lands — ⚠️ Superseded in v2.3 (Phase 19): separate admin JWT accounts |
 | Waitlist confirm link 302-redirects to web landing-page URLs (not JSON, not `catspell://`) | Waitlist clicks happen in a browser before the user has the app; success and error URLs come only from config (open-redirect guard) | ✓ Good — v2.2 (Phase 17) |
 | Waitlist double opt-in with one identical `202` for new / pending / confirmed / throttled joins | Response is not a membership oracle; bots that can't confirm never count; 7-day TTL maximizes launch-list confirmation | ✓ Good — v2.2 (Phase 17); disposable-domain filtering and optional join fields deferred |
 | Per-IP limiter keys on `X-Forwarded-For` only from configured trusted proxies | Untrusted peers can never borrow another IP's bucket by forging the header; preflights and confirm links are never throttled | ✓ Good — v2.2 (Phase 17); production proxy shape still to confirm at deployment |
 | Rematch (`createMatch` reactivation) sweeps the match's undelivered messages with one set-based UPDATE before `MatchCreatedEvent` (D-05 amended) | The reconnect-path suppression alone could not stop stale previews when the pair rematched before the recipient reconnected; one bulk UPDATE on the rare ended→active transition closes it without touching teardown | ✓ Good — v2.2 (Phase 18, G-18-1); residual reconnect-vs-rematch read-order race recorded as review WR-02 |
-| One servlet-level operator boundary (`AdminTokenFilter` on `/api/admin/*`) plus a strict per-IP admin throttle; non-blank admin tokens under 32 chars fail startup | Unmapped or malformed admin paths answer 401 before MVC, and short shared secrets cannot ship | ✓ Good — v2.2 (Phase 18) |
+| One servlet-level operator boundary (`AdminTokenFilter` on `/api/admin/*`) plus a strict per-IP admin throttle; non-blank admin tokens under 32 chars fail startup | Unmapped or malformed admin paths answer 401 before MVC, and short shared secrets cannot ship | ✓ Good — v2.2 (Phase 18) — ⚠️ Superseded in v2.3 (Phase 19): order-1 admin JWT chain |
 | Email-change confirm and `SanctionService.lift` take the users-row lock first and read open sanctions from the database, never the 60 s `AccountAccessGate` cache | The cache is a read-path optimisation and can be stale; a write decision (denylist the new mailbox) made from it could orphan or miss a `banned_emails` row. One lock on every sanction writer keeps ban, suspend, lift and confirm serialized | ✓ Good — v2.3 (Phase 23.1); forced-interleaving tests prove it; unbounded lock wait left as a known follow-up |
+| Admin identity as separate tables with password + TOTP, 15-minute access and 8-hour-capped rotating refresh, plus an append-only trigger-enforced audit log | Admin is not a role flag on app users; credential isolation in both directions; every mutation audited in the same transaction with a mandatory reason | ✓ Good — v2.3 (Phase 19); REVOKE role split deferred (D-10) |
+| Sanctions enforced through one cached `AccountAccessGate` plus `InteractionPolicy` pretend-not-exist 404s; suspension dormant, ban ends matches | One predicate on every read/send path, same as blocking | ✓ Good — v2.3 (Phase 20); single-instance cache caveat documented |
+| Photos post-moderated: visible on upload, reviewed afterward; removal quarantines originals in a private bucket | Keeps upload friction low while still allowing takedown | ✓ Good — v2.3 (Phases 21, 23) |
 
 ## Evolution
 
@@ -186,4 +187,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-18 after Phase 23.1*
+*Last updated: 2026-12-18 after v2.3 milestone*

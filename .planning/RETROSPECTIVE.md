@@ -177,6 +177,43 @@
 
 ---
 
+## Milestone: v2.3 — Admin Moderation
+
+**Shipped:** 2026-12-18
+**Phases:** 6 (19-23 plus inserted 23.1) | **Plans:** 49 | **Timeline:** 2026-12-02 → 2026-12-18
+
+### What Was Built
+- Separate admin identity: password + TOTP, rotating 8-hour sessions, lockout, append-only audit log, shared `X-Admin-Token` retired (Phase 19)
+- Sanction enforcement across login, sessions, STOMP, discovery, matches, chat and push (Phase 20)
+- Audited suspend, ban, lift, warn and photo removal with after-commit user notices (Phase 21)
+- Claimable reports triage queue with photo reports and audited reporter reveal (Phase 22)
+- Post-moderation photo review queue with approve flow and depth gauge (Phase 23)
+- Row-lock fix serializing email-change confirm and lift with admin ban (Phase 23.1)
+
+### What Worked
+- **Enforcement before actions:** Phase 20 built lockout before Phase 21 added any suspend endpoint, so no action shipped unenforced.
+- **Audit-driven tech debt phase:** the milestone audit's CR-01 and WR-01 became a planned decimal phase (23.1) with forced-interleaving race tests.
+
+### What Was Inefficient
+- Phase 20 stayed `human_needed` and its gap plans (10-13) were added late; WR-02 ban race and denylist ownership surfaced only in code review.
+- Verification digests went stale after later phases touched covered files, so the close needed an override.
+
+### Patterns Established
+- Users-row lock first (`UserRepository.lockById`), then read open sanctions from the DB, never the cached gate, in any path that races a sanction.
+- Every admin mutation: same-transaction audit row with mandatory reason (`Propagation.MANDATORY`).
+- Notices and quarantine moves run after commit and never roll back the moderation action.
+
+### Key Lessons
+1. Cached access gates are fine for reads but any write path that races a sanction must re-read from the database under the row lock.
+2. Run a milestone audit before close so tech debt becomes a planned phase, not a surprise.
+3. Re-run verification after late phases touch earlier phases' files, or expect a stale-verification override at close.
+
+### Cost Observations
+- Model mix: not tracked
+- Sessions: not tracked
+
+---
+
 ## Cross-Milestone Trends
 
 ### Process Evolution
@@ -188,6 +225,7 @@
 | v2.0 | ~5 weeks | 2 | Provider abstraction + async event-driven delivery |
 | v2.1 | ~11 days | 3 | Reusable seam front-loaded, then thin dependent phases |
 | v2.2 | ~12 days | 6 | Audit tech debt run as its own planned phase (18) |
+| v2.3 | ~17 days | 6 | Enforcement built before admin actions; audit debt closed as decimal phase 23.1 |
 
 ### Cumulative Quality
 
@@ -198,6 +236,7 @@
 | v2.0 | 221 | 10,608 | — |
 | v2.1 | 260 | 12,774 | 36 |
 | v2.2 | 511 | 21,328 | 79 |
+| v2.3 | 1,000+ | — | 187 |
 
 ### Top Lessons (Verified Across Milestones)
 

@@ -1,5 +1,30 @@
 # Milestones
 
+## v2.3 Admin Moderation (Shipped: 2026-12-18)
+
+**Phases completed:** 6 phases (19-23 plus inserted 23.1), 49 plans, 123 tasks
+**Stats:** 283 files changed in src (+33,522 / -486) since v2.2, Flyway V26-V31, ~1,000+ integration tests green at Phase 20
+**Timeline:** 17 days (2026-12-02 -> 2026-12-18)
+**Closeout:** override_closeout. All 6 phase VERIFICATION.md files are `passed`, and the v2.3 audit is `tech_debt` (24/24 requirements, 6/6 integration, 3/3 flows). The close-time readiness projection flagged every phase `stale` (covered source changed after each verifier run, from later phases and 23.1). The user chose to proceed. Known verification overrides: 6 newly acknowledged, 0 carried forward.
+
+**Key accomplishments:**
+
+- Separate admin identity (Phase 19): password + RFC 6238 TOTP two-step login, 15-minute access tokens with rotating refresh tokens capped at 8 hours, per-account lockout, an append-only trigger-enforced audit log, and the shared `X-Admin-Token` retired.
+- Sanction enforcement (Phase 20): suspended and banned users are locked out of login, refresh, live STOMP sessions, discovery, matches, chat and push, with a hashed banned-email denylist and a Caffeine `AccountAccessGate`.
+- Admin actions and user notices (Phase 21): audited suspend, ban, lift, warn and photo-removal routes with mandatory reasons, photo quarantine, and async after-commit email and push notices.
+- Reports triage (Phase 22): reports became a claimable, filterable queue grouped by reported user, with photo reports, record-only resolution and an audited reporter reveal.
+- Photo review queue (Phase 23): post-moderation review queue ranked by open reports, approve flow, and a queue-depth gauge, with legacy photos seeded APPROVED.
+- Tech debt closure (Phase 23.1): email-change confirm and `SanctionService.lift` now take the users-row lock first, closing CR-01 and WR-01 with forced-interleaving race tests.
+
+**Known gaps / deferred (see milestones/v2.3-MILESTONE-AUDIT.md):**
+
+- 7 advisory Phase 19 review warnings (WR-01..WR-07) open by developer decision.
+- Audit-log immutability relies on DB triggers, not a role split (REVOKE deferred, D-10).
+- WR-02 owner-delete row lock has no racing test.
+- Unverified at controller level: rendition read paths (PHOTO-04) and the match "dormant" status values on suspension (SANC-05).
+
+---
+
 ## v2.2 Safety, Moderation & Gated Access (Shipped: 2026-10-05)
 
 **Delivered:** User safety (block, unmatch, report), an 18+ signup gate, invite-only signup with referral attribution, and a double-opt-in waitlist that operators convert into invites, followed by a hardening phase that closed the milestone audit's tech debt.
