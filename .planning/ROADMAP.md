@@ -283,7 +283,7 @@ Phases execute in numeric order: 19 → 20 → 21 → 22 → 23
 **Goal:** Fix CR-01 so `AuthService.confirmEmailChange` serializes with admin ban, suspend and lift (users-row `lockById` first, open sanctions read from the database instead of the 60 s cached `AccountAccessGate`), and close WR-01 (`SanctionService.lift` takes the same lock), with forced-interleaving race tests for confirm-vs-ban, confirm-vs-lift and lift-vs-ban (source: v2.3 milestone audit tech debt, phase 20)
 **Requirements**: TBD
 **Depends on:** Phase 23
-**Plans:** 2/3 plans executed
+**Plans:** 3/3 plans executed
 
 Plans:
 **Wave 1**
@@ -293,4 +293,4 @@ Plans:
 - [x] 23.1-02-PLAN.md — WR-01: lock-first `SanctionService.lift`; lift-vs-ban forced interleavings; unknown-user behavior as a separate task
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 23.1-03-PLAN.md — Docs: lock-contract Javadoc and Phase 20 review disposition closed
+- [x] 23.1-03-PLAN.md — Docs: lock-contract Javadoc and Phase 20 review disposition closed

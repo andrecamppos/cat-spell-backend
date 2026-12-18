@@ -4,17 +4,17 @@ milestone: v2.3
 milestone_name: Admin Moderation
 current_phase: "23.1"
 current_phase_name: "Address tech debt: email-change vs sanction race (INSERTED)"
-status: executing
-stopped_at: Completed 23.1-02-PLAN.md
-last_updated: "2026-12-18T11:51:18.055Z"
+status: verifying
+stopped_at: Completed 23.1-03-PLAN.md
+last_updated: "2026-12-18T12:38:35.241Z"
 last_activity: 2026-12-18
 last_activity_desc: Phase 23.1 execution resumed (wave continue)
-state_head: 50e0b273e037d4fc7334e68f49416482fa0fcd93
+state_head: 18c80d53ee9c037866f4796e11057bca10408cc8
 progress:
   total_phases: 6
   completed_phases: 5
   total_plans: 49
-  completed_plans: 48
+  completed_plans: 49
   percent: 83
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 
 Phase: 23.1 (Address tech debt: email-change vs sanction race (INSERTED)) — EXECUTING
 Plan: 3 of 3
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-18 — Phase 23.1 execution resumed (wave continue)
 
 Progress: [████████░░] 83%
@@ -99,6 +99,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 23 P05 | 10min | 3 tasks | 8 files |
 | Phase 23.1 P01 | 21 min | 3 tasks | 4 files |
 | Phase 23.1 P02 | 26 min | 3 tasks | 3 files |
+| Phase 23.1 P03 | 46 min | 2 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -185,6 +186,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 23]: [23-04] Approving a REMOVED photo is 409 PHOTO_REMOVED (not a no-op); an already APPROVED photo is a 200 no-op keeping the first reviewer; PhotoReviewService has no report, notice or storage dependency — Approve must never resurrect a removed photo or touch reports (D-10)
 - [Phase 23.1]: confirmEmailChange locks the users row first and reads the open BAN from user_sanctions inside the lock, never from the 60 s AccountAccessGate cache (CR-01)
 - [Phase 23.1]: 23.1-02: SanctionService.lift takes the users-row lock itself (research Option A); lift of an unknown user throws ResourceNotFoundException like ban; suspend stays unlocked
+- [Phase 23.1]: 23.1-03: users-row lock contract documented on lockById and ban Javadoc; CR-01 and WR-01 recorded fixed in 20-REVIEW-DISPOSITION.md
 
 ### Pending Todos
 
@@ -216,8 +218,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-18T11:51:17.262Z
-Stopped at: Completed 23.1-02-PLAN.md
+Last session: 2026-12-18T12:38:34.444Z
+Stopped at: Completed 23.1-03-PLAN.md
 Resume file: None
 
 ---
