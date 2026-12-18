@@ -5,16 +5,16 @@ milestone_name: Admin Moderation
 current_phase: "23.1"
 current_phase_name: "Address tech debt: email-change vs sanction race (INSERTED)"
 status: executing
-stopped_at: Completed 23.1-01-PLAN.md
-last_updated: "2026-12-18T11:25:21.945Z"
+stopped_at: Completed 23.1-02-PLAN.md
+last_updated: "2026-12-18T11:51:18.055Z"
 last_activity: 2026-12-18
 last_activity_desc: Phase 23.1 execution resumed (wave continue)
-state_head: 84c824a4bbd44794e52f7c380049f96539ee479e
+state_head: 50e0b273e037d4fc7334e68f49416482fa0fcd93
 progress:
   total_phases: 6
   completed_phases: 5
   total_plans: 49
-  completed_plans: 47
+  completed_plans: 48
   percent: 83
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
 ## Current Position
 
 Phase: 23.1 (Address tech debt: email-change vs sanction race (INSERTED)) — EXECUTING
-Plan: 2 of 3
+Plan: 3 of 3
 Status: Ready to execute
 Last activity: 2026-12-18 — Phase 23.1 execution resumed (wave continue)
 
@@ -98,6 +98,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 23 P04 | 30 min | 3 tasks | 9 files |
 | Phase 23 P05 | 10min | 3 tasks | 8 files |
 | Phase 23.1 P01 | 21 min | 3 tasks | 4 files |
+| Phase 23.1 P02 | 26 min | 3 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -183,6 +184,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 23]: [23-04] Approve reason is optional (D-08 over the ADM-12 mandatory-reason rule) via an explicit, stale-checked optionalReasonRoutes exemption; an applied approval always writes one PHOTO_APPROVED audit row — Locked product decision; the audit-coverage guard stays strict for every other route
 - [Phase 23]: [23-04] Approving a REMOVED photo is 409 PHOTO_REMOVED (not a no-op); an already APPROVED photo is a 200 no-op keeping the first reviewer; PhotoReviewService has no report, notice or storage dependency — Approve must never resurrect a removed photo or touch reports (D-10)
 - [Phase 23.1]: confirmEmailChange locks the users row first and reads the open BAN from user_sanctions inside the lock, never from the 60 s AccountAccessGate cache (CR-01)
+- [Phase 23.1]: 23.1-02: SanctionService.lift takes the users-row lock itself (research Option A); lift of an unknown user throws ResourceNotFoundException like ban; suspend stays unlocked
 
 ### Pending Todos
 
@@ -214,8 +216,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-18T11:25:21.162Z
-Stopped at: Completed 23.1-01-PLAN.md
+Last session: 2026-12-18T11:51:17.262Z
+Stopped at: Completed 23.1-02-PLAN.md
 Resume file: None
 
 ---
