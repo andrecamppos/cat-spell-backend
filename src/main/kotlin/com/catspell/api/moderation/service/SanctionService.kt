@@ -122,9 +122,13 @@ class SanctionService(
      * Lifts every currently open sanction of [userId] by stamping lifted_at and lifted_by_admin_id (rows are kept, D-07)
      * and releases the denylist row of each lifted BAN (A3). Restores access only: matches, swipes, messages and device
      * tokens are not touched (D-04). Returns the number of rows lifted; a second call returns 0 and publishes nothing.
+     * The call is serialized per user by the same users-row lock as [ban], taken before the open-sanction lookup, so a
+     * racing [ban] or a second lift waits and then sees committed state and neither a ban nor a lift is lost (WR-01). A
+     * caller that already holds the lock in the same transaction (the admin wrapper) re-locks the row as a no-op.
      */
     @Transactional
     fun lift(userId: UUID, adminId: UUID): Int {
+        userRepository.lockById(userId)
         val now = clock.instant()
         val open = userSanctionRepository.findOpenByUserIds(listOf(userId), now)
         if (open.isEmpty()) return 0
