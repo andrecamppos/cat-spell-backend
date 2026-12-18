@@ -30,8 +30,9 @@ import java.util.Optional
 import java.util.UUID
 
 /**
- * WR-02: deterministic proof of the ban() contract with strict mocks and no Spring context. The users-row lock is the
- * first database statement after the argument checks, and the idempotent path writes and publishes nothing.
+ * WR-02 and WR-01: deterministic proof of the ban() and lift() contracts with strict mocks and no Spring context. The
+ * users-row lock is the first database statement of both (after ban's argument checks), and the idempotent ban path
+ * writes and publishes nothing.
  */
 class SanctionServiceBanLockTest {
 
@@ -133,6 +134,81 @@ class SanctionServiceBanLockTest {
 
         verify(exactly = 0) { userSanctionRepository.findOpenByUserIds(any(), any()) }
         verify(exactly = 0) { userRepository.findById(any<UUID>()) }
+        verifyNothingWritten()
+    }
+
+    @Test
+    fun `lift takes the users-row lock before the open-sanction lookup`() {
+        every { userRepository.lockById(userId) } returns listOf(userId)
+        every { userSanctionRepository.findOpenByUserIds(listOf(userId), now) } returns emptyList()
+
+        val lifted = service.lift(userId, adminId)
+
+        assertEquals(0, lifted)
+        verifyOrder {
+            userRepository.lockById(userId)
+            userSanctionRepository.findOpenByUserIds(listOf(userId), now)
+        }
+        verifyNothingWritten()
+    }
+
+    @Test
+    fun `lift of one open BAN stamps it, releases its denylist rows and publishes once after the lock`() {
+        val ban = existingOpenBan()
+        val banId = ban.id!!
+        every { userRepository.lockById(userId) } returns listOf(userId)
+        every { userSanctionRepository.findOpenByUserIds(listOf(userId), now) } returns listOf(ban)
+        every { userSanctionRepository.save(any<UserSanction>()) } answers { firstArg() }
+        every { bannedEmailService.releaseForSanction(banId) } returns 1
+        every { eventPublisher.publishEvent(any<Any>()) } returns Unit
+
+        val lifted = service.lift(userId, adminId)
+
+        assertEquals(1, lifted)
+        assertEquals(now, ban.liftedAt)
+        assertEquals(adminId, ban.liftedByAdminId)
+        verify(exactly = 1) { userSanctionRepository.save(any<UserSanction>()) }
+        verify(exactly = 1) { bannedEmailService.releaseForSanction(banId) }
+        verify(exactly = 1) { eventPublisher.publishEvent(SanctionChangedEvent(userId, closeSessions = false)) }
+        verifyOrder {
+            userRepository.lockById(userId)
+            userSanctionRepository.findOpenByUserIds(listOf(userId), now)
+            userSanctionRepository.save(any<UserSanction>())
+            bannedEmailService.releaseForSanction(banId)
+        }
+    }
+
+    @Test
+    fun `lift of an open suspension releases no denylist rows`() {
+        val suspension = UserSanction(
+            id = UUID.randomUUID(),
+            userId = userId,
+            type = SanctionType.SUSPENSION,
+            reasonCode = SanctionReasonCode.SPAM,
+            startsAt = now.minusSeconds(60),
+            endsAt = now.plusSeconds(3600),
+            createdByAdminId = adminId
+        )
+        every { userRepository.lockById(userId) } returns listOf(userId)
+        every { userSanctionRepository.findOpenByUserIds(listOf(userId), now) } returns listOf(suspension)
+        every { userSanctionRepository.save(any<UserSanction>()) } answers { firstArg() }
+        every { eventPublisher.publishEvent(any<Any>()) } returns Unit
+
+        val lifted = service.lift(userId, adminId)
+
+        assertEquals(1, lifted)
+        assertEquals(now, suspension.liftedAt)
+        verify(exactly = 0) { bannedEmailService.releaseForSanction(any()) }
+        verify(exactly = 1) { eventPublisher.publishEvent(SanctionChangedEvent(userId, closeSessions = false)) }
+    }
+
+    @Test
+    fun `lift of an unknown user throws ResourceNotFoundException before any lookup or write`() {
+        every { userRepository.lockById(userId) } returns emptyList()
+
+        assertThrows<ResourceNotFoundException> { service.lift(userId, adminId) }
+
+        verify(exactly = 0) { userSanctionRepository.findOpenByUserIds(any(), any()) }
         verifyNothingWritten()
     }
 }

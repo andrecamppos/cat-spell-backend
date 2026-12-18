@@ -76,7 +76,10 @@ class SanctionService(
      * every refresh token is revoked, every ACTIVE match is ended through the shared teardown (which also clears the
      * pair's swipes), and the account email is denylisted with the new sanction id as source. Only matches are
      * soft-ended; messages and device tokens stay (D-10). uq_user_sanctions_open_ban (V28) is the database backstop for
-     * any writer that bypasses this method; every writer of BAN rows must go through it.
+     * any writer that bypasses this method; every writer of BAN rows must go through it. Every reader-then-writer of
+     * one user's sanctions or ban-owned denylist rows takes the same users-row lock first, namely [lift] (WR-01) and
+     * the email-change deny in AuthService.confirmEmailChange (CR-01). The V28__harden_sanction_integrity.sql header
+     * repeats the older sentence but is a shipped migration and is not edited.
      */
     @Transactional
     fun ban(
@@ -122,9 +125,14 @@ class SanctionService(
      * Lifts every currently open sanction of [userId] by stamping lifted_at and lifted_by_admin_id (rows are kept, D-07)
      * and releases the denylist row of each lifted BAN (A3). Restores access only: matches, swipes, messages and device
      * tokens are not touched (D-04). Returns the number of rows lifted; a second call returns 0 and publishes nothing.
+     * The call is serialized per user by the same users-row lock as [ban], taken before the open-sanction lookup, so a
+     * racing [ban] or a second lift waits and then sees committed state and neither a ban nor a lift is lost (WR-01). A
+     * caller that already holds the lock in the same transaction (the admin wrapper) re-locks the row as a no-op. An
+     * unknown user is a [ResourceNotFoundException], matching [ban].
      */
     @Transactional
     fun lift(userId: UUID, adminId: UUID): Int {
+        if (userRepository.lockById(userId).isEmpty()) throw ResourceNotFoundException("User not found")
         val now = clock.instant()
         val open = userSanctionRepository.findOpenByUserIds(listOf(userId), now)
         if (open.isEmpty()) return 0

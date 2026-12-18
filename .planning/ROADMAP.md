@@ -78,6 +78,7 @@ _Full phase details: `.planning/milestones/v2.2-ROADMAP.md`_
 - [x] **Phase 21: Admin Actions & User Notices** - Admins suspend, ban, lift, warn and remove photos with a reason, and affected users are told why (completed 2026-12-13)
 - [x] **Phase 22: Reports Triage** - Reports become a claimable, filterable queue grouped by reported user, including reports on a specific photo (completed 2026-12-15)
 - [x] **Phase 23: Photo Review Queue** - Photos stay visible on upload and are reviewed afterward by admins, reported photos first (completed 2026-12-16)
+- [x] **Phase 23.1: Address tech debt: email-change vs sanction race (INSERTED)** - Email-change confirm serializes with admin ban, suspend and lift (users-row lock first, open sanctions read from the database), and lift takes the same lock (completed 2026-12-18)
 
 ## Phase Details
 
@@ -273,7 +274,25 @@ Phases execute in numeric order: 19 → 20 → 21 → 22 → 23
 | 21. Admin Actions & User Notices | v2.3 | 6/6 | Complete    | 2026-12-13 |
 | 22. Reports Triage | v2.3 | 6/6 | Complete    | 2026-12-15 |
 | 23. Photo Review Queue | v2.3 | 5/5 | Complete    | 2026-12-16 |
+| 23.1. Address tech debt: email-change vs sanction race (INSERTED) | v2.3 | 3/3 | Complete    | 2026-12-18 |
 
 ---
 *Roadmap created: 2025-06-09*
 *Last updated: 2026-12-10 — v2.3 Admin Moderation roadmap created (Phases 19-23, 24/24 requirements mapped)*
+
+### Phase 23.1: Address tech debt: email-change vs sanction race (INSERTED)
+
+**Goal:** Fix CR-01 so `AuthService.confirmEmailChange` serializes with admin ban, suspend and lift (users-row `lockById` first, open sanctions read from the database instead of the 60 s cached `AccountAccessGate`), and close WR-01 (`SanctionService.lift` takes the same lock), with forced-interleaving race tests for confirm-vs-ban, confirm-vs-lift and lift-vs-ban (source: v2.3 milestone audit tech debt, phase 20)
+**Requirements**: TBD
+**Depends on:** Phase 23
+**Plans:** 3/3 plans complete
+
+Plans:
+**Wave 1**
+- [x] 23.1-01-PLAN.md — CR-01: lock-first, database-read `confirmEmailChange`; stale-cache and forced-interleaving confirm-vs-ban / confirm-vs-lift tests
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 23.1-02-PLAN.md — WR-01: lock-first `SanctionService.lift`; lift-vs-ban forced interleavings; unknown-user behavior as a separate task
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [x] 23.1-03-PLAN.md — Docs: lock-contract Javadoc and Phase 20 review disposition closed

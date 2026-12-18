@@ -10,6 +10,7 @@ import com.catspell.api.common.exception.InvalidTokenException
 import com.catspell.api.common.exception.ResourceNotFoundException
 import com.catspell.api.common.security.JwtService
 import com.catspell.api.moderation.model.SanctionType
+import com.catspell.api.moderation.model.UserSanctionRepository
 import com.catspell.api.moderation.service.AccountAccessGate
 import com.catspell.api.moderation.service.BannedEmailService
 import org.springframework.beans.factory.annotation.Value
@@ -17,6 +18,7 @@ import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.security.MessageDigest
+import java.time.Clock
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.HexFormat
@@ -36,6 +38,8 @@ class AuthService(
     private val jwtService: JwtService,
     private val accountAccessGate: AccountAccessGate,
     private val bannedEmailService: BannedEmailService,
+    private val userSanctionRepository: UserSanctionRepository,
+    private val clock: Clock,
     @Value("\${jwt.refresh-token-expiry-days:30}") private val refreshTokenExpiryDays: Long,
     @Value("\${app.invite.enabled:false}") private val inviteEnabled: Boolean
 ) {
@@ -222,6 +226,15 @@ class AuthService(
             throw InvalidTokenException()
         }
 
+        // Serialize with admin ban, suspend and lift on this user (CR-01): the users row is locked before any decision read
+        // or write, the same lock SanctionService.ban and the admin wrappers take. Nothing of request.user is touched before
+        // this call, so the lazy entity is never loaded and written back from a pre-lock read.
+        val userId = request.user.id!!
+        if (userRepository.lockById(userId).isEmpty()) {
+            // The user vanished after the token lookup, so the token is no longer valid.
+            throw InvalidTokenException()
+        }
+
         // Denylist (SANC-06, D-06): the target may have become denied after the request was issued. Checked before the claim
         // so a denied target leaves the single-use token unconsumed and every other row untouched.
         if (bannedEmailService.isDenied(request.newEmail)) {
@@ -245,10 +258,12 @@ class AuthService(
         revokeAllUserTokens(user)
 
         // A banned account must not shed its denied address by swapping it (Pitfall 10): deny the new mailbox under the
-        // same ban so lifting the ban releases both rows. The swap itself is not blocked; suspensions are unaffected.
-        accountAccessGate.restrictionOf(user.id!!)
-            ?.takeIf { it.type == SanctionType.BAN }
-            ?.let { bannedEmailService.deny(request.newEmail, user.id!!, it.sanctionId) }
+        // same ban so lifting the ban releases both rows. The swap itself is not blocked; suspensions are unaffected. The BAN
+        // is read from user_sanctions inside the lock because the 60 s gate cache can be older than this transaction
+        // (CR-01); Phase 20 D-02 keeps the cache for read paths only.
+        userSanctionRepository.findOpenByUserIds(listOf(userId), clock.instant())
+            .firstOrNull { it.type == SanctionType.BAN }
+            ?.let { bannedEmailService.deny(request.newEmail, userId, it.id!!) }
     }
 
     private fun hashToken(rawToken: String): String {

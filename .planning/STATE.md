@@ -2,17 +2,17 @@
 gsd_state_version: "1.0"
 milestone: v2.3
 milestone_name: Admin Moderation
-current_phase: 23
-status: "Phase 23 shipped — PR #26"
-stopped_at: Phase 23 complete — all phases complete
-last_updated: "2026-12-17T14:05:00.330Z"
-last_activity: 2026-12-17
-state_head: 6dd2c56b24e11b20505d8ea21018ddd94b5e1f90
+current_phase: "23.1"
+status: "Phase 23.1 shipped — PR #27"
+stopped_at: Phase 23.1 complete — all phases complete
+last_updated: "2026-12-18T13:53:24.453Z"
+last_activity: 2026-12-18
+state_head: 1ae4c7ddf6cf54e58ce87678aee6fdf1396780fd
 progress:
-  total_phases: 5
+  total_phases: 6
   completed_phases: 5
-  total_plans: 46
-  completed_plans: 46
+  total_plans: 49
+  completed_plans: 49
   percent: 22
 ---
 
@@ -20,17 +20,17 @@ progress:
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
+See: .planning/PROJECT.md (updated 2026-12-18 after Phase 23.1)
 
 **Core value:** Cat-preferred discovery — cat cards for cat owners, human cards for cat lovers without cats.
-**Current focus:** Phase 23 — Photo Review Queue
+**Current focus:** Phase 23.1 — Address tech debt: email-change vs sanction race (INSERTED)
 
 ## Current Position
 
-Phase: 23
+Phase: 23.1
 Plan: Not started
-Status: Phase 23 shipped — PR #26
-Last activity: 2026-12-17
+Status: Phase 23.1 shipped — PR #27
+Last activity: 2026-12-18
 
 Progress: [██░░░░░░░░] 22%
 
@@ -95,6 +95,9 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 | Phase 23 P03 | 38 min | 3 tasks | 8 files |
 | Phase 23 P04 | 30 min | 3 tasks | 9 files |
 | Phase 23 P05 | 10min | 3 tasks | 8 files |
+| Phase 23.1 P01 | 21 min | 3 tasks | 4 files |
+| Phase 23.1 P02 | 26 min | 3 tasks | 3 files |
+| Phase 23.1 P03 | 46 min | 2 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -104,6 +107,7 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - 2026-10-03: Phase 18 added — Address tech debt: post-block redelivery + waitlist review warnings
 - 2026-09-24: v2.2 roadmap created — Phases 13-17, 20 requirements mapped
 - 2026-08-07: v2.1 roadmap completed — Phases 10-12, 19 requirements mapped
+- Phase 23.1 inserted after Phase 23: Address tech debt: email-change vs sanction race (URGENT)
 
 ### Decisions
 
@@ -178,6 +182,9 @@ v2.3 execution metrics start empty. v2.2 per-plan metrics are archived with the 
 - [Phase 23]: [Phase 23-03] photoType selects one of six constant SQL statements (3 scopes x cursor) and is never a bind parameter — Avoids untyped NULL parameters and keeps request text out of SQL
 - [Phase 23]: [23-04] Approve reason is optional (D-08 over the ADM-12 mandatory-reason rule) via an explicit, stale-checked optionalReasonRoutes exemption; an applied approval always writes one PHOTO_APPROVED audit row — Locked product decision; the audit-coverage guard stays strict for every other route
 - [Phase 23]: [23-04] Approving a REMOVED photo is 409 PHOTO_REMOVED (not a no-op); an already APPROVED photo is a 200 no-op keeping the first reviewer; PhotoReviewService has no report, notice or storage dependency — Approve must never resurrect a removed photo or touch reports (D-10)
+- [Phase 23.1]: confirmEmailChange locks the users row first and reads the open BAN from user_sanctions inside the lock, never from the 60 s AccountAccessGate cache (CR-01)
+- [Phase 23.1]: 23.1-02: SanctionService.lift takes the users-row lock itself (research Option A); lift of an unknown user throws ResourceNotFoundException like ban; suspend stays unlocked
+- [Phase 23.1]: 23.1-03: users-row lock contract documented on lockById and ban Javadoc; CR-01 and WR-01 recorded fixed in 20-REVIEW-DISPOSITION.md
 
 ### Pending Todos
 
@@ -209,8 +216,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-16T22:10:28.320Z
-Stopped at: Phase 23 complete — all phases complete
+Last session: 2026-12-18T12:38:34.444Z
+Stopped at: Phase 23.1 complete — all phases complete
 Resume file: None
 
 ---
