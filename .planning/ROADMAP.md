@@ -78,6 +78,7 @@ _Full phase details: `.planning/milestones/v2.2-ROADMAP.md`_
 - [x] **Phase 21: Admin Actions & User Notices** - Admins suspend, ban, lift, warn and remove photos with a reason, and affected users are told why (completed 2026-12-13)
 - [x] **Phase 22: Reports Triage** - Reports become a claimable, filterable queue grouped by reported user, including reports on a specific photo (completed 2026-12-15)
 - [x] **Phase 23: Photo Review Queue** - Photos stay visible on upload and are reviewed afterward by admins, reported photos first (completed 2026-12-16)
+- [x] **Phase 23.1: Address tech debt: email-change vs sanction race (INSERTED)** - Email-change confirm serializes with admin ban, suspend and lift (users-row lock first, open sanctions read from the database), and lift takes the same lock (completed 2026-12-18)
 
 ## Phase Details
 
@@ -273,6 +274,7 @@ Phases execute in numeric order: 19 → 20 → 21 → 22 → 23
 | 21. Admin Actions & User Notices | v2.3 | 6/6 | Complete    | 2026-12-13 |
 | 22. Reports Triage | v2.3 | 6/6 | Complete    | 2026-12-15 |
 | 23. Photo Review Queue | v2.3 | 5/5 | Complete    | 2026-12-16 |
+| 23.1. Address tech debt: email-change vs sanction race (INSERTED) | v2.3 | 3/3 | Complete    | 2026-12-18 |
 
 ---
 *Roadmap created: 2025-06-09*

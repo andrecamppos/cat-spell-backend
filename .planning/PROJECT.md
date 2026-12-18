@@ -166,6 +166,7 @@ Not yet defined. Start it with `/gsd-new-milestone`, which continues phase numbe
 | Per-IP limiter keys on `X-Forwarded-For` only from configured trusted proxies | Untrusted peers can never borrow another IP's bucket by forging the header; preflights and confirm links are never throttled | ✓ Good — v2.2 (Phase 17); production proxy shape still to confirm at deployment |
 | Rematch (`createMatch` reactivation) sweeps the match's undelivered messages with one set-based UPDATE before `MatchCreatedEvent` (D-05 amended) | The reconnect-path suppression alone could not stop stale previews when the pair rematched before the recipient reconnected; one bulk UPDATE on the rare ended→active transition closes it without touching teardown | ✓ Good — v2.2 (Phase 18, G-18-1); residual reconnect-vs-rematch read-order race recorded as review WR-02 |
 | One servlet-level operator boundary (`AdminTokenFilter` on `/api/admin/*`) plus a strict per-IP admin throttle; non-blank admin tokens under 32 chars fail startup | Unmapped or malformed admin paths answer 401 before MVC, and short shared secrets cannot ship | ✓ Good — v2.2 (Phase 18) |
+| Email-change confirm and `SanctionService.lift` take the users-row lock first and read open sanctions from the database, never the 60 s `AccountAccessGate` cache | The cache is a read-path optimisation and can be stale; a write decision (denylist the new mailbox) made from it could orphan or miss a `banned_emails` row. One lock on every sanction writer keeps ban, suspend, lift and confirm serialized | ✓ Good — v2.3 (Phase 23.1); forced-interleaving tests prove it; unbounded lock wait left as a known follow-up |
 
 ## Evolution
 
@@ -185,4 +186,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-10 after v2.3 milestone start*
+*Last updated: 2026-12-18 after Phase 23.1*

@@ -21,7 +21,7 @@ progress:
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-10 after v2.3 milestone start)
+See: .planning/PROJECT.md (updated 2026-12-18 after Phase 23.1)
 
 **Core value:** Cat-preferred discovery — cat cards for cat owners, human cards for cat lovers without cats.
 **Current focus:** Phase 23.1 — Address tech debt: email-change vs sanction race (INSERTED)
