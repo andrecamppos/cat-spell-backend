@@ -15,6 +15,11 @@ interface UserRepository : JpaRepository<User, UUID> {
      * Returns the locked id, or an empty list when the user does not exist. FOR NO KEY UPDATE rather than FOR UPDATE:
      * inserts into tables that reference the user only take a key-share lock on the users row, which this lock does
      * not block.
+     *
+     * Current holders: SanctionService.ban and SanctionService.lift, the three AdminModerationActions wrappers
+     * (suspend, ban, lift) and AuthService.confirmEmailChange (CR-01). The rule: a transaction that reads and then
+     * writes one user's sanctions, ban-owned denylist rows or account email takes this lock first and decides from
+     * repository queries, never from the TTL-cached AccountAccessGate, which is a read-path cache only (Phase 20 D-02).
      */
     @Query(nativeQuery = true, value = "SELECT id FROM users WHERE id = :id FOR NO KEY UPDATE")
     fun lockById(@Param("id") id: UUID): List<UUID>

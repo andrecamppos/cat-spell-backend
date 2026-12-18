@@ -76,7 +76,10 @@ class SanctionService(
      * every refresh token is revoked, every ACTIVE match is ended through the shared teardown (which also clears the
      * pair's swipes), and the account email is denylisted with the new sanction id as source. Only matches are
      * soft-ended; messages and device tokens stay (D-10). uq_user_sanctions_open_ban (V28) is the database backstop for
-     * any writer that bypasses this method; every writer of BAN rows must go through it.
+     * any writer that bypasses this method; every writer of BAN rows must go through it. Every reader-then-writer of
+     * one user's sanctions or ban-owned denylist rows takes the same users-row lock first, namely [lift] (WR-01) and
+     * the email-change deny in AuthService.confirmEmailChange (CR-01). The V28__harden_sanction_integrity.sql header
+     * repeats the older sentence but is a shipped migration and is not edited.
      */
     @Transactional
     fun ban(
