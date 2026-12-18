@@ -201,4 +201,14 @@ class SanctionServiceBanLockTest {
         verify(exactly = 0) { bannedEmailService.releaseForSanction(any()) }
         verify(exactly = 1) { eventPublisher.publishEvent(SanctionChangedEvent(userId, closeSessions = false)) }
     }
+
+    @Test
+    fun `lift of an unknown user throws ResourceNotFoundException before any lookup or write`() {
+        every { userRepository.lockById(userId) } returns emptyList()
+
+        assertThrows<ResourceNotFoundException> { service.lift(userId, adminId) }
+
+        verify(exactly = 0) { userSanctionRepository.findOpenByUserIds(any(), any()) }
+        verifyNothingWritten()
+    }
 }

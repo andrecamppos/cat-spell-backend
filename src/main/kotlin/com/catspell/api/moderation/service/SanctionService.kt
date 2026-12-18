@@ -124,11 +124,12 @@ class SanctionService(
      * tokens are not touched (D-04). Returns the number of rows lifted; a second call returns 0 and publishes nothing.
      * The call is serialized per user by the same users-row lock as [ban], taken before the open-sanction lookup, so a
      * racing [ban] or a second lift waits and then sees committed state and neither a ban nor a lift is lost (WR-01). A
-     * caller that already holds the lock in the same transaction (the admin wrapper) re-locks the row as a no-op.
+     * caller that already holds the lock in the same transaction (the admin wrapper) re-locks the row as a no-op. An
+     * unknown user is a [ResourceNotFoundException], matching [ban].
      */
     @Transactional
     fun lift(userId: UUID, adminId: UUID): Int {
-        userRepository.lockById(userId)
+        if (userRepository.lockById(userId).isEmpty()) throw ResourceNotFoundException("User not found")
         val now = clock.instant()
         val open = userSanctionRepository.findOpenByUserIds(listOf(userId), now)
         if (open.isEmpty()) return 0
