@@ -1,0 +1,12 @@
+.git
+.gradle
+.kotlin
+.claude
+.gsd
+.planning
+.windsurf
+build
+docs
+.env
+.env.example
+*.md
