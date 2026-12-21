@@ -25,5 +25,5 @@ podman compose up -d          # start Postgres + MinIO
 
 ## Stack
 
-- Kotlin 2.4 / JVM 17, Spring Boot 4.0.6, PostgreSQL 16 + PostGIS 3.4, Flyway migrations.
+- Kotlin 2.4 / JVM 25, Spring Boot 4.0.6, PostgreSQL 16 + PostGIS 3.4, Flyway migrations.
 - Custom config keys (`email.*`, `app.*`, `push.*`, `storage.s3.*`) are bound via `@Value` / `@ConditionalOnProperty` (no `@ConfigurationProperties`, no config-processor). The Spring VSCode extension flags these as "Unknown property" — this is a cosmetic IDE-only warning, not an error.
