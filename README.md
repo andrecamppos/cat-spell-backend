@@ -19,7 +19,7 @@ Backend API for **Cat Spell** — a dating app for cat lovers. Users with cats s
 
 | Layer | Technology |
 |-------|-----------|
-| Language | Kotlin 2.4, JVM 17 |
+| Language | Kotlin 2.4, JVM 25 |
 | Framework | Spring Boot 4.0.6 |
 | Database | PostgreSQL 16 + PostGIS 3.4 |
 | Migrations | Flyway (13 versioned migrations) |
@@ -34,7 +34,7 @@ Backend API for **Cat Spell** — a dating app for cat lovers. Users with cats s
 
 ## Quick Start
 
-**Prerequisites:** JDK 17+, [Podman](https://podman.io/) or Docker
+**Prerequisites:** JDK 25+, [Podman](https://podman.io/) or Docker
 
 ```bash
 # Clone and enter the project
