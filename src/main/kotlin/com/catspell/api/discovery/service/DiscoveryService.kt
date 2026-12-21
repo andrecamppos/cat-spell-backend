@@ -31,7 +31,8 @@ class DiscoveryService(
     private val entityManager: EntityManager,
     private val userPhotoRepository: UserPhotoRepository,
     private val catPhotoRepository: CatPhotoRepository,
-    private val clock: Clock
+    private val clock: Clock,
+    private val storageService: com.catspell.api.profile.service.StorageService
 ) {
 
     @Transactional(readOnly = true)
@@ -131,7 +132,7 @@ class DiscoveryService(
 
         val photos = userPhotoRepository.findByUserIdOrderByDisplayOrderAsc(ownerId)
             .filter { it.status == "ACTIVE" }
-            .map { OwnerPhotoResponse(s3Key = it.s3Key, thumbnailS3Key = it.thumbnailS3Key) }
+            .map { OwnerPhotoResponse(s3Key = it.s3Key, thumbnailS3Key = it.thumbnailS3Key, url = storageService.publicUrl(it.s3Key), thumbnailUrl = storageService.publicUrl(it.thumbnailS3Key)) }
 
         val cats = catProfileRepository.findByUserId(ownerId).map { cp ->
             val firstPhoto = catPhotoRepository.findByCatProfileIdOrderByDisplayOrderAsc(cp.id!!)
@@ -173,7 +174,7 @@ class DiscoveryService(
 
         val photos = userPhotoRepository.findByUserIdOrderByDisplayOrderAsc(userId)
             .filter { it.status == "ACTIVE" }
-            .map { OwnerPhotoResponse(s3Key = it.s3Key, thumbnailS3Key = it.thumbnailS3Key) }
+            .map { OwnerPhotoResponse(s3Key = it.s3Key, thumbnailS3Key = it.thumbnailS3Key, url = storageService.publicUrl(it.s3Key), thumbnailUrl = storageService.publicUrl(it.thumbnailS3Key)) }
 
         val cats = catProfileRepository.findByUserId(userId).map { cp ->
             val firstPhoto = catPhotoRepository.findByCatProfileIdOrderByDisplayOrderAsc(cp.id!!)

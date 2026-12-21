@@ -21,6 +21,7 @@ cp .env.example .env
 | `S3_REGION` | Yes | `us-east-1` | S3 region |
 | `S3_BUCKET` | Yes | `catspell-photos` | S3 bucket name for photos |
 | `S3_QUARANTINE_BUCKET` | No | `catspell-quarantine` | Private bucket holding the objects of removed photos; must differ from `S3_BUCKET` and be non-blank, or startup fails (`storage.s3.quarantine-bucket`). See [Photo quarantine](#photo-quarantine) |
+| `STORAGE_PUBLIC_BASE_URL` | No | blank | Public origin that serves the photos bucket, for example `https://cdn.example.com` or `http://localhost:9002/catspell-photos` (`storage.s3.public-base-url`). When set, photo responses (`url`, `thumbnailUrl`) carry ready-made links; when blank those fields are `null` and clients build links from `s3Key`. The bucket must be publicly readable (on R2, enable the `r2.dev` subdomain or a custom domain) |
 | `S3_ACCESS_KEY` | Yes | `catspell` | S3 access key |
 | `S3_SECRET_KEY` | Yes | `catspell123` | S3 secret key |
 | `EMAIL_ENABLED` | No | `false` | `true` sends real email through Resend; `false` uses the no-op logging sender (`email.enabled`) |

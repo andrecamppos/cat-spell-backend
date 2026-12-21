@@ -27,6 +27,7 @@ storage:
     quarantine-bucket: ${S3_QUARANTINE_BUCKET:catspell-quarantine}   # private bucket for removed photos; must differ from bucket and stay private (no policy, no ACL)
     access-key: ${S3_ACCESS_KEY:catspell}
     secret-key: ${S3_SECRET_KEY:catspell123}
+    public-base-url: ${STORAGE_PUBLIC_BASE_URL:}   # public origin that serves the photos bucket (e.g. https://cdn.example.com); blank = API returns no photo urls, only keys
 
 push:
   enabled: ${PUSH_ENABLED:false}

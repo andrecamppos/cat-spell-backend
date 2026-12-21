@@ -65,7 +65,9 @@ data class OwnerProfileResponse(
 
 data class OwnerPhotoResponse(
     val s3Key: String,
-    val thumbnailS3Key: String?
+    val thumbnailS3Key: String?,
+    val url: String? = null,
+    val thumbnailUrl: String? = null
 )
 
 data class OwnerCatSummary(

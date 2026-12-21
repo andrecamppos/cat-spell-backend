@@ -121,7 +121,9 @@ class PhotoService(
             s3Key = saved.s3Key,
             thumbnailS3Key = saved.thumbnailS3Key!!,
             displayOrder = saved.displayOrder,
-            status = saved.status
+            status = saved.status,
+            url = storageService.publicUrl(saved.s3Key),
+            thumbnailUrl = storageService.publicUrl(saved.thumbnailS3Key)
         )
     }
 
@@ -190,7 +192,9 @@ class PhotoService(
             displayOrder = photo.displayOrder,
             contentType = photo.contentType,
             status = photo.status,
-            createdAt = photo.createdAt
+            createdAt = photo.createdAt,
+            url = storageService.publicUrl(photo.s3Key),
+            thumbnailUrl = storageService.publicUrl(photo.thumbnailS3Key)
         )
     }
 }
