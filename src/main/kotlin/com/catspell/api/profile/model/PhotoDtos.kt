@@ -23,7 +23,9 @@ data class ConfirmUploadResponse(
     val s3Key: String,
     val thumbnailS3Key: String,
     val displayOrder: Int,
-    val status: String
+    val status: String,
+    val url: String? = null,
+    val thumbnailUrl: String? = null
 )
 
 data class ReorderRequest(
@@ -37,7 +39,9 @@ data class PhotoResponse(
     val displayOrder: Int,
     val contentType: String,
     val status: String,
-    val createdAt: Instant
+    val createdAt: Instant,
+    val url: String? = null,
+    val thumbnailUrl: String? = null
 )
 
 data class CompletenessResponse(

@@ -125,7 +125,9 @@ class CatPhotoService(
             s3Key = saved.s3Key,
             thumbnailS3Key = saved.thumbnailS3Key!!,
             displayOrder = saved.displayOrder,
-            status = saved.status
+            status = saved.status,
+            url = storageService.publicUrl(saved.s3Key),
+            thumbnailUrl = storageService.publicUrl(saved.thumbnailS3Key)
         )
     }
 
@@ -204,7 +206,9 @@ class CatPhotoService(
             displayOrder = catPhoto.displayOrder,
             contentType = catPhoto.contentType,
             status = catPhoto.status,
-            createdAt = catPhoto.createdAt
+            createdAt = catPhoto.createdAt,
+            url = storageService.publicUrl(catPhoto.s3Key),
+            thumbnailUrl = storageService.publicUrl(catPhoto.thumbnailS3Key)
         )
     }
 }

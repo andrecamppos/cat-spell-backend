@@ -15,9 +15,16 @@ import java.time.Duration
 class StorageService(
     private val s3Client: S3Client,
     private val s3Presigner: S3Presigner,
-    @Value("\${storage.s3.bucket}") private val bucket: String
+    @Value("\${storage.s3.bucket}") private val bucket: String,
+    @Value("\${storage.s3.public-base-url:}") private val publicBaseUrl: String = ""
 ) {
     private val log = LoggerFactory.getLogger(StorageService::class.java)
+
+    /** Public URL of an object in the photos bucket, or null when no public base URL is configured or the key is null. */
+    fun publicUrl(s3Key: String?): String? {
+        if (s3Key == null || publicBaseUrl.isBlank()) return null
+        return publicBaseUrl.trim().trimEnd('/') + "/" + s3Key.trimStart('/')
+    }
 
     @PostConstruct
     fun createBucketIfNotExists() {
