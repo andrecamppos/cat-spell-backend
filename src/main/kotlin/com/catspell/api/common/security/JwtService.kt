@@ -14,8 +14,16 @@ class JwtService(
     @Value("\${jwt.secret}") private val secret: String,
     @Value("\${jwt.access-token-expiry}") private val accessTokenExpiry: Long
 ) {
-    private val secretKey: SecretKey by lazy {
-        Keys.hmacShaKeyFor(java.util.Base64.getDecoder().decode(secret))
+    // Validated eagerly so a missing or weak secret stops startup. Fixed messages only: the value never reaches a log.
+    private val secretKey: SecretKey = run {
+        check(secret.isNotBlank()) { "jwt.secret is required" }
+        val decoded = try {
+            java.util.Base64.getDecoder().decode(secret)
+        } catch (_: IllegalArgumentException) {
+            throw IllegalStateException("jwt.secret must be valid base64")
+        }
+        check(decoded.size >= MIN_KEY_BYTES) { "jwt.secret must decode to at least 64 bytes" }
+        Keys.hmacShaKeyFor(decoded)
     }
 
     fun generateAccessToken(userId: UUID, email: String): String {
@@ -39,5 +47,9 @@ class JwtService(
     fun extractUserId(token: String): UUID {
         val claims = validateToken(token)
         return UUID.fromString(claims.subject)
+    }
+
+    private companion object {
+        const val MIN_KEY_BYTES = 64
     }
 }
