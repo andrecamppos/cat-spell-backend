@@ -16,7 +16,7 @@ cp .env.example .env
 | `DATABASE_URL` | Yes | `jdbc:postgresql://localhost:5432/catspell` | JDBC URL for PostgreSQL + PostGIS |
 | `DATABASE_USERNAME` | Yes | `catspell` | Database username |
 | `DATABASE_PASSWORD` | Yes | `catspell` | Database password |
-| `JWT_SECRET` | Yes | Dev default provided | Base64-encoded secret for HS512 signing (≥64 bytes) |
+| `JWT_SECRET` | Yes | none (the `dev` profile supplies one) | Base64-encoded secret for HS512 signing (≥64 bytes) |
 | `S3_ENDPOINT` | Yes | `http://localhost:9002` | S3-compatible endpoint URL |
 | `S3_REGION` | Yes | `us-east-1` | S3 region |
 | `S3_BUCKET` | Yes | `catspell-photos` | S3 bucket name for photos |
@@ -54,7 +54,7 @@ cp .env.example .env
 | `ADMIN_RECOVERY_TOTP_EMAIL` | No | blank | Email of the admin whose authenticator is reset at startup, together with `ADMIN_RECOVERY_REQUEST_ID` (`app.admin.recovery-totp-email`). See [TOTP recovery](#totp-recovery) |
 | `ADMIN_RECOVERY_REQUEST_ID` | No | blank | One-shot identifier of a recovery request, at most 128 characters; a reset applies once per id (`app.admin.recovery-request-id`). Allowed characters `A-Z a-z 0-9 . _ : -`. Use a new id for every recovery |
 
-Except the two admin secrets and `MODERATION_APPEAL_EMAIL`, all variables have development defaults. For production, **`JWT_SECRET`**, **`DATABASE_PASSWORD`**, **`S3_ACCESS_KEY`**, and **`S3_SECRET_KEY`** must be overridden with secure values, and **`ADMIN_JWT_SECRET`**, **`ADMIN_TOTP_ENCRYPTION_KEY`** and **`MODERATION_APPEAL_EMAIL`** must be set: they have no default and the application does not start without them.
+Except `JWT_SECRET`, the two admin secrets and `MODERATION_APPEAL_EMAIL`, all variables have development defaults. For production, **`DATABASE_PASSWORD`**, **`S3_ACCESS_KEY`**, and **`S3_SECRET_KEY`** must be overridden with secure values, and **`JWT_SECRET`**, **`ADMIN_JWT_SECRET`**, **`ADMIN_TOTP_ENCRYPTION_KEY`** and **`MODERATION_APPEAL_EMAIL`** must be set: they have no default and the application does not start without them.
 
 ### Generating a JWT Secret
 
@@ -115,7 +115,7 @@ email:
 
 ```yaml
 jwt:
-  secret: ${JWT_SECRET:<dev-default-provided>}
+  secret: ${JWT_SECRET:}            # no default outside the dev profile; startup fails when unset or weak
   access-token-expiry: 3600000      # 1 hour in milliseconds
   refresh-token-expiry-days: 30     # 30 days
 ```
